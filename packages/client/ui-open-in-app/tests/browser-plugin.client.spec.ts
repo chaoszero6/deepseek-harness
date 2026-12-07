@@ -251,6 +251,7 @@ describe('open-in-app browser half', () => {
       const onAction = vi.fn(() => pending.promise)
       const control = render(createElement(FileRouteAction, {
         report, actionUrl: 'api/present.open?sessionId=s&seq=2&index=0',
+        downloadUrl: 'api/present.download?sessionId=s&seq=2&index=0',
         available: true, pending: false, onAction, t: makeTranslate(en),
       }))
       await screen.findByRole('button', { name: 'Open in Editor' })

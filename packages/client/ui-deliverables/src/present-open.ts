@@ -1,4 +1,5 @@
-/** Serve change summaries and comparisons, and open declared or changed workspace files verified by the viewed Session's filesystem. */
+/** Serve change summaries and comparisons, open or download declared and changed
+ * workspace files verified by the viewed Session's filesystem. */
 import type { Context } from '@deepseek-ai/cordis'
 import type {} from '@deepseek-ai/dsh-api-workspace-files'
 import type {} from '@deepseek-ai/dsh-fs'
@@ -7,13 +8,13 @@ import { remoteErrorOf } from '@deepseek-ai/dsh-typert-protocol'
 import type {} from '@deepseek-ai/dsh-client-connection'
 import type {} from '@deepseek-ai/dsh-session-query'
 import type { SessionId, SessionSeq } from '@deepseek-ai/dsh-session'
-import { CHANGES_DIFF_PATH, CHANGES_OPEN_PATH, CHANGED_FILES_PATH, type ChangesSummary } from './changes.ts'
-import { isPresentedData, isPresentedFile, PRESENT_OPEN_PATH, PRESENT_HOST_PATH, type PresentedHost } from './presented.ts'
+import { CHANGES_DOWNLOAD_PATH, CHANGES_DIFF_PATH, CHANGES_OPEN_PATH, CHANGED_FILES_PATH, type ChangesSummary } from './changes.ts'
+import { basename, isPresentedData, isPresentedFile, PRESENT_DOWNLOAD_PATH, PRESENT_OPEN_PATH, PRESENT_HOST_PATH, type PresentedHost } from './presented.ts'
 
 /**
  * Register the deliverables routes inside Connection's authentication fence:
  * desktop metadata, change summaries and comparisons, declared-file actions,
- * and changed-file opening.
+ * changed-file opening, and browser downloads of either file kind.
  * @param ctx - Session lookup, change summaries, native opener, and route lifetime.
  */
 export function registerPresentOpen(ctx: Context): void {
@@ -34,6 +35,7 @@ export function registerPresentOpen(ctx: Context): void {
   })
   const routes = [
     [PRESENT_OPEN_PATH, ['GET', 'POST'], handlePresentOpen], [CHANGES_OPEN_PATH, ['GET', 'POST'], handleChangesOpen], [CHANGES_DIFF_PATH, ['GET'], handleChangesDiff],
+    [PRESENT_DOWNLOAD_PATH, ['GET', 'HEAD'], handlePresentDownload], [CHANGES_DOWNLOAD_PATH, ['GET', 'HEAD'], handleChangesDownload],
   ] as const
   for (const [path, methods, handler] of routes) {
     ctx.connection.fetch.register({
@@ -69,12 +71,14 @@ function failureStatus(error: unknown): number {
 }
 
 /**
- * Read the addressed event once the Host desktop is known to be available.
+ * Read the addressed event, refusing native-only callers before the Host
+ * desktop is known to be available. Downloads keep reading without a desktop.
+ * @param requireDesktop - whether the caller hands the file to the desktop.
  * @returns the event with its Session header, or the refusal to answer with.
  */
-async function readTarget(ctx: Context, request: Request, id: string, seq: number): Promise<Awaited<ReturnType<Context['sessionQuery']['readEvent']>> | Response> {
+async function readTarget(ctx: Context, request: Request, id: string, seq: number, requireDesktop = true): Promise<Awaited<ReturnType<Context['sessionQuery']['readEvent']>> | Response> {
   request.signal.throwIfAborted()
-  if (!ctx.desktopFiles.hostDesktop().available) return new Response('Host desktop unavailable.', { status: 409 })
+  if (requireDesktop && !ctx.desktopFiles.hostDesktop().available) return new Response('Host desktop unavailable.', { status: 409 })
   return ctx.sessionQuery.readEvent({ sessionId: id as SessionId, seq: seq as SessionSeq, before: 0, after: 0 }, request.signal)
 }
 
@@ -125,6 +129,87 @@ async function handlePresentOpen(ctx: Context, request: Request): Promise<Respon
   }
 }
 
+/** RFC 6266 attachment value: an ASCII fallback plus the UTF-8 form browsers prefer. */
+function attachmentDisposition(name: string): string {
+  const fallback = name.replace(/[^\x20-\x7E]/gu, '_').replace(/["\\]/gu, '_')
+  return `attachment; filename="${fallback}"; filename*=UTF-8''${encodeURIComponent(name)}`
+}
+
+/**
+ * Stream one stat-verified file to the browser download manager in byte
+ * windows, so the configured full-file cap never limits a download. HEAD
+ * answers with the same headers and no body; the download gesture checks it
+ * first so a missing file never starts a browser download.
+ * @param scope - the Session identity and workspace root resolving `path`.
+ * @param size - the stat's byte size, when the backend reports it.
+ * @returns the attachment response.
+ */
+async function streamDownload(
+  ctx: Context, request: Request, scope: { sessionId: SessionId; workspaceRoot: string }, path: string, size: number | undefined,
+): Promise<Response> {
+  const headers = new Headers({
+    'content-type': 'application/octet-stream',
+    'content-disposition': attachmentDisposition(basename(path)),
+    'cache-control': 'no-store',
+  })
+  if (size !== undefined) headers.set('content-length', String(size))
+  if (request.method === 'HEAD') return new Response(null, { status: 200, headers })
+  let offset = 0
+  const stream = new ReadableStream<Uint8Array>({
+    async pull(controller): Promise<void> {
+      const chunk = await ctx.workspaceFiles.readBytes(scope, path, { range: { offset } }, request.signal)
+      controller.enqueue(chunk.data)
+      if (chunk.eof) controller.close()
+      else offset += chunk.data.length
+    },
+  })
+  return new Response(stream, { headers })
+}
+
+/** Download one declared file through the durable event that delivered it. */
+async function handlePresentDownload(ctx: Context, request: Request): Promise<Response> {
+  const query = new URL(request.url).searchParams
+  const id = query.get('sessionId')
+  const seq = coordinate(query.get('seq'))
+  const index = coordinate(query.get('index'))
+  if (!id || seq === undefined || index === undefined) return new Response('Invalid Presented file coordinates.', { status: 400 })
+  try {
+    const read = await readTarget(ctx, request, id, seq, false)
+    if (read instanceof Response) return read
+    const { target, session } = read
+    const file = target.type === 'deliverables/presented' && isPresentedData(target.data) ? target.data.files[index] : undefined
+    if (!isPresentedFile(file)) return new Response('Presented file not found in this Session result.', { status: 404 })
+    request.signal.throwIfAborted()
+    const scope = { sessionId: id as SessionId, workspaceRoot: session.cwd ?? ctx.sandboxPolicy.workspaceRoot }
+    const { absolutePath: path, bytes } = await ctx.workspaceFiles.stat(scope, file.path, request.signal)
+    return await streamDownload(ctx, request, scope, path, bytes)
+  } catch (error: unknown) {
+    request.signal.throwIfAborted()
+    return new Response('Presented file unavailable.', { status: failureStatus(error) })
+  }
+}
+
+/** Download one listed changed file through the summary that announced it. */
+async function handleChangesDownload(ctx: Context, request: Request): Promise<Response> {
+  const coordinates = changedFileCoordinates(request)
+  if (coordinates instanceof Response) return coordinates
+  const { id, seq, index } = coordinates
+  try {
+    request.signal.throwIfAborted()
+    const changes = ctx.workspaceChanges.summary(id, seq)
+    if (changes === undefined) return new Response('Change summary unavailable.', { status: 404 })
+    const file = changes.files[index]
+    if (file === undefined) return new Response('Changed file not found in this summary.', { status: 404 })
+    const workspaceRoot = changes.cwd
+    const { absolutePath: path, bytes } = await ctx.workspaceFiles.stat({ sessionId: id, workspaceRoot }, file.path, request.signal)
+    return await streamDownload(ctx, request, { sessionId: id, workspaceRoot }, path, bytes)
+  } catch (error: unknown) {
+    request.signal.throwIfAborted()
+    return new Response('Changed file unavailable.', { status: failureStatus(error) })
+  }
+}
+
+/** The summary one `workspace/changes` event announced, without the Host working directory; 404 once the Host no longer serves it. */
 /** The summary one `workspace/changes` event announced, without its snapshot ids; 404 once the Host no longer serves it. */
 function handleChangesSummary(ctx: Context, request: Request): Response {
   const query = new URL(request.url).searchParams
