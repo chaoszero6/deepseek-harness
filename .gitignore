@@ -46,3 +46,15 @@ worktrees/
 .agents/worktrees/
 .typert-*/
 native/system/test/bin/
+
+# Session and deploy artifacts (not source)
+weights/
+*.pt
+*.story.json
+*reviewed_prompt.json
+*reviewer_raw.txt
+.story_draft.json
+.env.bak-*
+probe_rel.txt
+a.png
+b.png
