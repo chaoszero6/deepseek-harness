@@ -13,7 +13,7 @@ import { SessionQueryError } from '@deepseek-ai/dsh-session-query'
 import type { SessionEventReadRequest } from '@deepseek-ai/dsh-session-query'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { registerPresentOpen } from '../src/present-open.ts'
-import { presentedFileUrl, PRESENT_OPEN_PATH } from '../src/presented.ts'
+import { presentedFileUrl, PRESENT_DOWNLOAD_PATH, PRESENT_OPEN_PATH } from '../src/presented.ts'
 
 const cleanups: Array<() => Promise<unknown>> = []
 afterEach(async () => {
@@ -45,26 +45,36 @@ async function fixture() {
     return { session, target: { type: 'deliverables/presented', data: { turn: 1, callId: 'present-call', files: [file] } } as SessionEvent }
   })
   ctx.provide('sessionQuery', { readEvent } as never)
+  const summary = vi.fn((id: SessionId, seq: number) => seq === 7 && id === 'owner'
+    ? { turn: 1, cwd, files: [file], total: 1, added: 1, deleted: 0 }
+    : undefined)
+  ctx.provide('workspaceChanges', { summary } as never)
   const opener = vi.fn(async (_request: { path: string; action?: 'reveal' }, _signal: AbortSignal) => ({ opened: true as const }))
   const applications = vi.fn(async () => [{ id: 'player', name: 'Player', default: true, icon: null }])
   ctx.provide('sessionController', { workspacePathApplications: applications, resolveAgent, openWorkspacePath: opener, workspaceDesktop: () => ({ name: 'desktop', available: true, fileManager: 'finder' }) } as never)
   const connection = new HostConnectionService(ctx, [], {} as BrowserAuth)
-  const fiber = ctx.plugin({ inject: ['connection', 'sessionQuery', 'sessionController', 'workspaceFiles', 'fs', 'sandboxPolicy'], apply: registerPresentOpen })
+  const fiber = ctx.plugin({ inject: ['connection', 'sessionQuery', 'sessionController', 'workspaceChanges', 'workspaceFiles', 'fs', 'sandboxPolicy'], apply: registerPresentOpen })
   await fiber
   const handler = connection.createSharedFetchHandler('/api')
   const open = (query = '?sessionId=owner&seq=7&index=0', signal?: AbortSignal) => handler.fetch(new Request(
     `http://localhost${PRESENT_OPEN_PATH}${query}`, { method: 'POST', signal: signal ?? null },
   ))
-  return { applications, root, cwd, ctx, fiber, file, session, readEvent, open, opener, handler, resolveAgent }
+  const download = (query = '?sessionId=owner&seq=7&index=0', method: 'GET' | 'HEAD' = 'GET') => handler.fetch(new Request(
+    `http://localhost${PRESENT_DOWNLOAD_PATH}${query}`, { method, signal: null },
+  ))
+  return { applications, root, cwd, ctx, fiber, file, session, readEvent, open, download, opener, handler, resolveAgent, summary }
 }
 
 describe('Presented workspace file native open route', () => {
   it('opens the source itself with current bytes and leaves it intact at disposal', async () => {
-    const { cwd, open, file, fiber, opener, handler, ctx } = await fixture()
+    const { cwd, open, download, file, fiber, opener, handler, ctx } = await fixture()
     const source = await realpath(join(cwd, file.path))
     expect(presentedFileUrl(SessionId('owner'), 7, 0)).toBe('api/present.open?sessionId=owner&seq=7&index=0')
     expect((await handler.fetch(new Request(`http://localhost${PRESENT_OPEN_PATH}`))).status).toBe(400)
-    expect((await handler.fetch(new Request('http://localhost/api/present.download?sessionId=owner&seq=7&index=0'))).status).toBe(404)
+    const early = await download()
+    expect(early.status).toBe(200)
+    expect(early.headers.get('content-disposition')).toBe("attachment; filename=\"____.docx\"; filename*=UTF-8''%E6%97%A5%E8%AE%B0%E6%A8%A1%E6%9D%BF.docx")
+    expect(new Uint8Array(await early.arrayBuffer())).toEqual(Uint8Array.of(80, 75, 0, 255))
     for (const contents of ['current source', 'edited source']) {
       await writeFile(source, contents)
       const response = await open()
@@ -249,4 +259,53 @@ it('queries handlers only after file authorization and forwards explicit applica
   vi.spyOn(ctx.fs, 'processPathFromHostPath').mockReturnValue(undefined)
   expect((await handler.fetch(new Request(url))).status).toBe(422)
   expect(applications).toHaveBeenCalledOnce()
+})
+
+describe('Presented and changed file download routes', () => {
+  it('streams a declared file past the configured byte cap in windows', async () => {
+    const { cwd, file, download } = await fixture()
+    const bytes = Uint8Array.from({ length: 3000 }, (_, index) => (index * 7 + 3) % 256)
+    await writeFile(join(cwd, file.path), bytes)
+    const response = await download()
+    expect(response.status).toBe(200)
+    expect(response.headers.get('content-type')).toBe('application/octet-stream')
+    expect(response.headers.get('content-length')).toBe('3000')
+    expect(response.headers.get('cache-control')).toBe('no-store')
+    expect(new Uint8Array(await response.arrayBuffer())).toEqual(bytes)
+  })
+
+  it('answers HEAD with the attachment headers and no body', async () => {
+    const { download } = await fixture()
+    const response = await download('?sessionId=owner&seq=7&index=0', 'HEAD')
+    expect(response.status).toBe(200)
+    expect(response.headers.get('content-disposition')).toContain("filename*=UTF-8''%E6%97%A5%E8%AE%B0%E6%A8%A1%E6%9D%BF.docx")
+    expect(response.headers.get('content-length')).toBe('4')
+    expect(await response.arrayBuffer()).toEqual(new ArrayBuffer(0))
+  })
+
+  it('downloads without a native desktop', async () => {
+    const { ctx, download, opener } = await fixture()
+    vi.spyOn(ctx.sessionController, 'workspaceDesktop').mockReturnValue({ name: 'desktop', available: false, fileManager: 'finder' })
+    expect((await download()).status).toBe(200)
+    expect(opener).not.toHaveBeenCalled()
+  })
+
+  it('rejects invalid coordinates, absent events, and removed files', async () => {
+    const { download, cwd, file } = await fixture()
+    expect((await download('')).status).toBe(400)
+    expect((await download('?sessionId=owner&seq=8&index=0')).status).toBe(404)
+    expect((await download('?sessionId=owner&seq=7&index=1')).status).toBe(404)
+    await unlink(join(cwd, file.path))
+    expect((await download()).status).toBe(404)
+  })
+
+  it('downloads a listed changed file through its summary', async () => {
+    const { handler, summary } = await fixture()
+    const response = await handler.fetch(new Request('http://localhost/api/changes.download?sessionId=owner&seq=7&index=0'))
+    expect(response.status).toBe(200)
+    expect(new Uint8Array(await response.arrayBuffer())).toEqual(Uint8Array.of(80, 75, 0, 255))
+    expect(summary).toHaveBeenCalledWith('owner', 7)
+    expect((await handler.fetch(new Request('http://localhost/api/changes.download?sessionId=owner&seq=9&index=0'))).status).toBe(404)
+    expect((await handler.fetch(new Request('http://localhost/api/changes.download?sessionId=owner&seq=7'))).status).toBe(400)
+  })
 })

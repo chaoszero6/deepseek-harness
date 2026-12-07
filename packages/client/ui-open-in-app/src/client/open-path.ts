@@ -10,7 +10,7 @@ import type { SessionOpenWorkspacePathRequest, SessionWorkspacePathApplication }
 export type OpenInAppPathAction = 'open' | 'reveal'
 
 /** Failure kind of one settled path gesture, for the initiating control to announce. */
-export type OpenInAppPathFailure = 'openError' | 'revealError'
+export type OpenInAppPathFailure = 'openError' | 'revealError' | 'downloadError'
 
 /** The slice of the Client Remote the path actions call. */
 export interface OpenInAppPathRemote {

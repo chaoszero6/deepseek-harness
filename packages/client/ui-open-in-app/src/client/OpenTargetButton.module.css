@@ -60,6 +60,37 @@
   object-fit: contain;
 }
 
+/* The download control matches the split button's pill so a file surface can
+   carry opening and downloading gestures side by side at one height. */
+.download {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  align-self: center;
+  height: 24px;
+  min-width: 24px;
+  padding: 3px 5px;
+  border: 0.5px solid var(--dsw-alias-border-l4);
+  border-radius: var(--dsw-radius-sm);
+  background: none;
+  color: var(--dsw-alias-label-secondary);
+  font-size: 11px;
+  line-height: 16px;
+  cursor: pointer;
+}
+
+.download:hover:not(:disabled),
+.download:focus-visible {
+  background: var(--dsw-alias-interactive-bg-hover);
+  color: var(--dsw-alias-label-primary);
+}
+
+.download:disabled {
+  cursor: default;
+}
+
 /* The unavailable preview emphasizes the same actions with a labeled button. */
 .split[data-size='large'] {
   height: 36px;

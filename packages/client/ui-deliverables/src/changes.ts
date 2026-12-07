@@ -11,6 +11,9 @@ export const CHANGES_DIFF_PATH = '/api/changes.diff'
 /** Authenticated POST route for opening a changed file on the Host desktop. */
 export const CHANGES_OPEN_PATH = '/api/changes.open'
 
+/** Authenticated GET route streaming one listed changed file to the browser download manager. */
+export const CHANGES_DOWNLOAD_PATH = '/api/changes.download'
+
 /**
  * Browser-relative form of {@link CHANGED_FILES_PATH}; see
  * .agents/notes/implemented/architecture/2026-09-14-web-document-relative-app-routes.md.
@@ -22,6 +25,9 @@ export const CHANGES_DIFF_ROUTE = CHANGES_DIFF_PATH.slice(1)
 
 /** Browser-relative form of {@link CHANGES_OPEN_PATH}. */
 export const CHANGES_OPEN_ROUTE = CHANGES_OPEN_PATH.slice(1)
+
+/** Browser-relative form of {@link CHANGES_DOWNLOAD_PATH}. */
+export const CHANGES_DOWNLOAD_ROUTE = CHANGES_DOWNLOAD_PATH.slice(1)
 
 /** Resource-address prefix of a turn's review tab in the right Sidebar. */
 export const CHANGES_REVIEW_ADDRESS = 'dsh-resource://changes-review/session/'
@@ -132,6 +138,17 @@ export function changesDiffUrl(sessionId: SessionId, seq: number, index: number)
  */
 export function changedFileUrl(sessionId: SessionId, seq: number, index: number): string {
   return `${CHANGES_OPEN_ROUTE}?${new URLSearchParams({ sessionId, seq: String(seq), index: String(index) })}`
+}
+
+/**
+ * Build authenticated coordinates for streaming one listed changed file as a download.
+ * @param sessionId - owning Session.
+ * @param seq - workspace/changes event sequence.
+ * @param index - original index in the summary's files array.
+ * @returns document-relative download route.
+ */
+export function changedFileDownloadUrl(sessionId: SessionId, seq: number, index: number): string {
+  return `${CHANGES_DOWNLOAD_ROUTE}?${new URLSearchParams({ sessionId, seq: String(seq), index: String(index) })}`
 }
 
 /**

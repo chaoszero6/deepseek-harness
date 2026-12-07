@@ -11,6 +11,8 @@ declare module '@deepseek-ai/dsh-client-ui-slots' {
       owner: {
         /** Authenticated document-relative action route carrying Session event coordinates. */
         readonly actionUrl: string
+        /** Authenticated document-relative route streaming the same file as a browser download. */
+        readonly downloadUrl: string
         readonly available: boolean
         readonly pending: boolean
         /** Execute the selected native action and publish status on the owning file surface. */

@@ -1,15 +1,29 @@
 // @vitest-environment jsdom
-/** Authorized file routes use the same application menu and failure feedback as previews. */
+/** Authorized file routes use the same application menu and failure feedback as previews, plus a desktop-free download. */
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, expect, it, vi } from 'vitest'
 import { makeTranslate } from '@deepseek-ai/dsh-client-test-runtime'
+import { dispositionFilename, FileDownloadButton } from '../src/client/FileDownloadButton.tsx'
 import { FileRouteAction } from '../src/client/FileRouteAction.tsx'
 import { en } from '../src/client/locales.ts'
 
-afterEach(() => { cleanup(); vi.unstubAllGlobals() })
+afterEach(() => { cleanup(); vi.unstubAllGlobals(); vi.restoreAllMocks() })
 const apps = [{ id: 'music', name: 'Music', default: true, icon: null }]
 const props = () => ({ actionUrl: 'api/present.open?sessionId=s&seq=2&index=0', available: true, pending: false,
+  downloadUrl: 'api/present.download?sessionId=s&seq=2&index=0',
   onAction: vi.fn(async () => null), t: makeTranslate(en) })
+
+/** Capture the anchors a gesture creates instead of letting jsdom navigate away. */
+function captureAnchors(): HTMLAnchorElement[] {
+  const anchors: HTMLAnchorElement[] = []
+  const real = document.createElement.bind(document)
+  vi.spyOn(document, 'createElement').mockImplementation(((tag: string) => {
+    const element = real(tag)
+    if (tag === 'a') anchors.push(element as HTMLAnchorElement)
+    return element
+  }) as typeof document.createElement)
+  return anchors
+}
 
 it('queries the authorized route, selects a handler, and keeps reveal last', async () => {
   const fetcher = vi.fn(async () => Response.json(apps))
@@ -40,14 +54,70 @@ it.each(['http', 'transport', 'invalid'] as const)('keeps reveal available after
   expect(p.onAction).toHaveBeenCalledWith('reveal', undefined)
 })
 
-it('does not query without a desktop and honors another pending gesture', async () => {
+it('offers the download beside the opening control when a desktop is available', async () => {
+  vi.stubGlobal('fetch', vi.fn(async () => Response.json(apps)))
+  const anchors = captureAnchors()
+  const p = props()
+  render(<FileRouteAction {...p} />)
+  await act(async () => {})
+  expect(screen.getByRole('button', { name: 'Open in Music' })).toBeTruthy()
+  fireEvent.click(screen.getByRole('button', { name: en['path.download'] }))
+  await act(async () => {})
+  expect(anchors).toHaveLength(1)
+})
+
+it('does not query applications without a desktop but keeps the download', async () => {
   const fetcher = vi.fn(async () => Response.json(apps))
   vi.stubGlobal('fetch', fetcher)
   const p = props()
   const view = render(<FileRouteAction {...p} available={false} />)
-  expect(view.container.innerHTML).toBe('')
+  const button = view.container.querySelector('[data-file-download]')
+  expect(button).not.toBeNull()
+  expect(button!.getAttribute('data-file-download')).toBe(p.downloadUrl)
+  expect(screen.queryByRole('button', { name: 'Open in Music' })).toBeNull()
   expect(fetcher).not.toHaveBeenCalled()
   view.rerender(<FileRouteAction {...p} pending />)
   await act(async () => {})
   expect(screen.getByRole('button', { name: 'Open in Music' })).toHaveProperty('disabled', true)
+})
+
+it('hands the verified route to the browser download manager with its announced filename', async () => {
+  const fetcher = vi.fn(async () => new Response(null, { status: 200,
+    headers: { 'content-disposition': "attachment; filename=\"note.srt\"; filename*=UTF-8''%E8%AF%B4%E6%98%8E.srt" } }))
+  vi.stubGlobal('fetch', fetcher)
+  const anchors = captureAnchors()
+  const p = props()
+  render(<FileDownloadButton url={p.downloadUrl} t={p.t} />)
+  await act(async () => { fireEvent.click(screen.getByRole('button', { name: en['path.download'] })) })
+  expect(fetcher).toHaveBeenCalledWith(p.downloadUrl, { method: 'HEAD' })
+  await act(async () => {})
+  expect(anchors).toHaveLength(1)
+  expect(anchors[0]!.download).toBe('说明.srt')
+  expect(anchors[0]!.getAttribute('href')).toBe(p.downloadUrl)
+})
+
+it('announces a refused or failed download check without touching the browser', async () => {
+  const anchors = captureAnchors()
+  const fetcher = vi.fn(async () => new Response(null, { status: 404 }))
+  vi.stubGlobal('fetch', fetcher)
+  const p = props()
+  render(<FileDownloadButton url={p.downloadUrl} t={p.t} />)
+  await act(async () => { fireEvent.click(screen.getByRole('button', { name: en['path.download'] })) })
+  await act(async () => {})
+  expect(anchors).toHaveLength(0)
+  expect(await screen.findByText(en['path.downloadError'])).toBeTruthy()
+  fetcher.mockImplementation(async () => { throw new Error('offline') })
+  await act(async () => { fireEvent.click(screen.getByRole('button', { name: en['path.download'] })) })
+  await act(async () => {})
+  expect(await screen.findAllByText(en['path.downloadError']).then(rows => rows.length)).toBeGreaterThanOrEqual(1)
+})
+
+it.each([
+  ["attachment; filename*=UTF-8''%E8%AF%B4%E6%98%8E.srt", '说明.srt'],
+  ['attachment; filename="note.srt"', 'note.srt'],
+  ["attachment; filename*=UTF-8''%zz; filename=\"note.srt\"", 'note.srt'],
+  ['attachment', undefined],
+  [null, undefined],
+] as const)('reads the announced filename from %s', (value, expected) => {
+  expect(dispositionFilename(value)).toBe(expected)
 })

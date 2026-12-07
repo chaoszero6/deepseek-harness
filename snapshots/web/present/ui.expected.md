@@ -39,10 +39,12 @@
 - text: report.txt delivered report
 - button "Open in Test Editor"
 - button "More ways to open"
+- button "Download"
 - button "Preview 说明.txt in sidebar"
 - text: 说明.txt delivered note
 - button "Open in Test Editor"
 - button "More ways to open"
+- button "Download"
 - button "Copy"
 - button "Good response"
 - button "Bad response"
