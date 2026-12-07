@@ -8,10 +8,11 @@
  */
 import { documentFileName, matchedSuffixLength } from './suffix.ts'
 const UNVIEWABLE_BINARY_EXTENSIONS: readonly string[] = [
-  // video
-  'mp4', 'mov', 'avi', 'mkv', 'webm', 'flv', 'wmv', 'm4v',
-  // audio
-  'mp3', 'wav', 'flac', 'ogg', 'm4a', 'aac', 'wma', 'opus',
+  // video containers the browser cannot play inline; mp4, m4v and webm have a renderer
+  'mov', 'avi', 'mkv', 'flv', 'wmv',
+  // audio containers the browser cannot play inline; mp3, wav, m4a, aac, ogg,
+  // oga, opus, flac, and weba have a renderer
+  'wma', 'aiff', 'aif', 'ape', 'mka',
   // archives
   'zip', 'gz', 'tgz', 'bz2', 'xz', 'zst', '7z', 'rar', 'tar', 'jar',
   // office documents — `key` stays out: it collides with key/credential files

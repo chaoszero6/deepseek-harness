@@ -651,6 +651,12 @@ function LoadedMarkdownImage({ src, alt, destination, preview }: {
   const [open, setOpen] = useState(false)
   const close = useCallback(() => { setOpen(false) }, [])
   if (failed) return <span className={css.imageAlt}>{preview === undefined ? '' : `${preview.labels.failed} · `}{alt || destination}</span>
+  // Video destinations (companion clips sent as ![video](...)) render a player, not an
+  // img: an img src of video bytes fails to decode and would only ever show alt text.
+  if (/\.(mp4|webm|mov|m4v|mkv|ogv)(?:$|[?#])/iu.test(destination)) {
+    return <video className={css.image} src={src} controls preload="metadata"
+      onError={() => { setFailed(true) }} />
+  }
   const img = <img className={css.image} src={src} alt={alt}
     onError={() => { setFailed(true) }} loading="lazy" decoding="async" referrerPolicy="no-referrer" />
   if (preview === undefined) return img
