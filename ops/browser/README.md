@@ -24,7 +24,7 @@ DSH Session (browser plugin, --cdp-endpoint)
 ```
 
 You can watch (and use) the container browser yourself via noVNC:
-`http://<host>:6080` — VNC password `SX7KJI6H` (from the container's env).
+`http://<host>:6080` — VNC password from `VNC_PASSWORD` (see `docker-compose.yml`).
 
 ## Files in this directory
 
