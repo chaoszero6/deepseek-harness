@@ -1,0 +1,17 @@
+# Opt-in overlay: drive an already-running Chromium instead of launching one.
+#
+#   dsh web --patch ~/.dsh/overlays/browser-attach.patch.yml
+#   dsh --profile headless --patch ~/.dsh/overlays/browser-attach.patch.yml "job"
+#
+# A patch replaces the targeted row's whole config, so only attach fields remain.
+# The endpoint is reached from this machine. For Chrome on another computer,
+# forward its DevTools port first (see README.md beside this file).
+#
+# One live Session owns the attachment at a time; another Session gets a
+# reservation error until the owner is disposed. Cleanup disconnects and leaves
+# the external browser running. If the endpoint is unreachable, Session
+# creation fails instead of silently launching a local browser.
+- id: browser-use-playwright-mcp
+  config:
+    mode: attach
+    endpoint: !!js process.env.DSH_BROWSER_ENDPOINT ?? 'http://127.0.0.1:9222'

@@ -1,0 +1,12 @@
+[Unit]
+Description=DSH container browser keepalive (claude-desktop Chrome + CDP forwarder)
+After=docker.service
+Wants=docker.service
+
+[Service]
+ExecStart=/usr/bin/env bash /root/.dsh/bin/dsh-browser-keepalive.sh
+Restart=always
+RestartSec=10
+
+[Install]
+WantedBy=multi-user.target

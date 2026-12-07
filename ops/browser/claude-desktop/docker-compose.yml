@@ -1,0 +1,24 @@
+services:
+  claude-desktop:
+    build: .
+    container_name: claude-desktop
+    hostname: claude-desktop
+    shm_size: "2gb"              # Chrome crashes with Docker's default 64 MB /dev/shm
+    security_opt:
+      - seccomp=unconfined       # lets Chrome's sandbox work as a non-root user
+    environment:
+      - VNC_PASSWORD=SX7KJI6H   # SET THIS. Only the first 8 characters are used.
+      - VNC_RESOLUTION=1600x900
+    ports:
+      - "127.0.0.1:6080:6080"    # noVNC in a browser
+      - "127.0.0.1:5901:5901"    # native VNC client
+      - "192.168.0.207:6080:6080"  # LAN access (user request 2026-11-20)
+      - "192.168.0.207:5901:5901"  # LAN access (user request 2026-11-20)
+    volumes:
+      - agent-home:/home/agent             # Chrome profile, extension login, Claude Code auth
+      - ./workspace:/home/agent/workspace  # shared folder with the host
+      - /root/temp/movie-maker-job/stories:/home/agent/stories:ro   # film stories, read-only (user request 2026-11-20)
+    restart: unless-stopped
+
+volumes:
+  agent-home:

@@ -1,0 +1,12 @@
+[Unit]
+Description=DSH browser proxy (Windows-preferred, container-Chrome fallback)
+After=network-online.target docker.service
+Wants=docker.service
+
+[Service]
+ExecStart=/usr/local/bin/node /root/.dsh/bin/dsh-browser-proxy.mjs
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target
