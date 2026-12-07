@@ -3,17 +3,17 @@
 # After editing either side, bring the other along and re-record with:
 #   pnpm run verify-translation-pairing --write packages/client/ui-sidebar-documentpreview/README.md
 /:
-  en: ef50065f5ff17aa1
-  zh: ee5d2b7986739fca
+  en: ab525a92d9e2b96d
+  zh: 18d8974b1e6a465b
 /deepseek-ai-dsh-client-ui-sidebar-documentpreview:
   en: 5168e03d461318f5
   zh: 7ad97d70ee331bfd
 /deepseek-ai-dsh-client-ui-sidebar-documentpreview/summary:
-  en: a74c16667d0baada
-  zh: 4fd709ff9f98b84f
+  en: 44a58a7e71ee4937
+  zh: bbb54b56b6ebb319
 /deepseek-ai-dsh-client-ui-sidebar-documentpreview/table-of-contents:
-  en: 0dd8c3a22e28aacf
-  zh: c27c11bf4b5cceba
+  en: d576dfcdd70da9a5
+  zh: a043c090ca1058b0
 /deepseek-ai-dsh-client-ui-sidebar-documentpreview/what-it-registers:
   en: b4e5f65b49854573
   zh: 376eb6ea3c0a76e3
@@ -21,8 +21,11 @@
   en: 5606257f9546d57e
   zh: 96aa4781484b68b0
 /deepseek-ai-dsh-client-ui-sidebar-documentpreview/how-it-reads:
-  en: 26c4fa4d4bbaa6ac
-  zh: e889b67cb167092b
+  en: c432f067695a806e
+  zh: 0d2a7522ad1cd354
+/deepseek-ai-dsh-client-ui-sidebar-documentpreview/audio-and-video-preview:
+  en: 911010f4eff6f144
+  zh: 50782aa9bc9c45e9
 /deepseek-ai-dsh-client-ui-sidebar-documentpreview/excel-preview:
   en: 5421a057a9d27718
   zh: 72f9045340de5129
