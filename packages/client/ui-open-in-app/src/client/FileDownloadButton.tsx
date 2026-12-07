@@ -1,6 +1,6 @@
 /** Standalone browser-download gesture for one authorized delivery or changed-file route. */
 import type { ReactNode } from 'react'
-import { IconDownloadOutlineRegular, Tooltip } from '@deepseek-ai/dsh-client-ui-primitives'
+import { IconDownloadOutlineRegular, Tooltip } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { TranslateNS } from '@deepseek-ai/dsh-client-ui-slots/client'
 import { useOpenTargetGesture, type OpenTargetButtonProps } from './OpenTargetButton.tsx'
 import type { NS } from './locales.ts'

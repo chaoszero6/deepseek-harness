@@ -19,7 +19,7 @@ export const en = {
   unsupported: 'Audio preview requires the complete file contents.',
 } satisfies Record<AudioPreviewKey, string>
 
-declare module '@deepseek-ai/dsh-client-ui-slots' {
+declare module '@deepseek-ai/dsh-client-ui-slots/client' {
   interface LocaleNamespaceMap {
     /** Audio preview selection, accessible name, and status text. */
     sidebarAudio: AudioPreviewKey

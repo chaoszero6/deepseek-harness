@@ -1,6 +1,6 @@
 /** Complete video bytes played in the document pane. */
 import { useEffect, useMemo, useState, type ReactNode } from 'react'
-import type { PropsLocale } from '@deepseek-ai/dsh-client-ui-slots'
+import type { PropsLocale } from '@deepseek-ai/dsh-client-ui-slots/client'
 import { pathPartsOf } from '@deepseek-ai/dsh-util-workspace-path'
 import type { DocumentPreviewProps } from '../document/contract.ts'
 import { LoadingIndicator } from '../LoadingIndicator.tsx'
@@ -66,7 +66,7 @@ export function VideoBody(props: VideoBodyProps): ReactNode {
   if (data === undefined || mediaType === undefined) {
     return <p className={css.status} role="alert">{t('unsupported')}</p>
   }
-  if (source?.data !== data || source.mediaType !== mediaType) {
+  if (source === undefined || source.data !== data || source.mediaType !== mediaType) {
     return <LoadingIndicator label={t('loading')} />
   }
   if (source.kind === 'failed' || failed) return <p className={css.status} role="alert">{t('failed')}</p>

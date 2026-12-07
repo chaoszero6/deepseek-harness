@@ -19,7 +19,7 @@ export const en = {
   unsupported: 'Video preview requires the complete file contents.',
 } satisfies Record<VideoPreviewKey, string>
 
-declare module '@deepseek-ai/dsh-client-ui-slots' {
+declare module '@deepseek-ai/dsh-client-ui-slots/client' {
   interface LocaleNamespaceMap {
     /** Video preview selection, accessible name, and status text. */
     sidebarVideo: VideoPreviewKey
