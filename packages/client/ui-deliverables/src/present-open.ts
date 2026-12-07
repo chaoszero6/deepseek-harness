@@ -1,7 +1,6 @@
 /** Serve change summaries and comparisons, open or download declared and changed
  * workspace files verified by the viewed Session's filesystem. */
 import type { Context } from '@deepseek-ai/cordis'
-import type {} from '@deepseek-ai/dsh-api-session-controller'
 import type {} from '@deepseek-ai/dsh-api-workspace-files'
 import type {} from '@deepseek-ai/dsh-fs'
 import type {} from '@deepseek-ai/dsh-sandbox-policy'
@@ -21,7 +20,7 @@ import { basename, isPresentedData, isPresentedFile, PRESENT_DOWNLOAD_PATH, PRES
 export function registerPresentOpen(ctx: Context): void {
   ctx.connection.fetch.register({
     path: PRESENT_HOST_PATH, methods: ['GET'], requestBody: 'buffered',
-    fetch: () => Promise.resolve(Response.json(ctx.sessionController.workspaceDesktop() satisfies PresentedHost,
+    fetch: () => Promise.resolve(Response.json(ctx.desktopFiles.hostDesktop() satisfies PresentedHost,
       { headers: { 'cache-control': 'no-store' } })),
   })
   ctx.connection.fetch.register({
@@ -79,7 +78,7 @@ function failureStatus(error: unknown): number {
  */
 async function readTarget(ctx: Context, request: Request, id: string, seq: number, requireDesktop = true): Promise<Awaited<ReturnType<Context['sessionQuery']['readEvent']>> | Response> {
   request.signal.throwIfAborted()
-  if (requireDesktop && !ctx.sessionController.workspaceDesktop().available) return new Response('Host desktop unavailable.', { status: 409 })
+  if (requireDesktop && !ctx.desktopFiles.hostDesktop().available) return new Response('Host desktop unavailable.', { status: 409 })
   return ctx.sessionQuery.readEvent({ sessionId: id as SessionId, seq: seq as SessionSeq, before: 0, after: 0 }, request.signal)
 }
 
@@ -96,11 +95,11 @@ async function openVerified(ctx: Context, request: Request, path: string, action
   }
   request.signal.throwIfAborted()
   if (request.method === 'GET') {
-    return Response.json(await ctx.sessionController.workspacePathApplications({ path }, request.signal),
+    return Response.json(await ctx.desktopFiles.applications({ path }, request.signal),
       { headers: { 'cache-control': 'no-store' } })
   }
   const application = new URL(request.url).searchParams.get('application')
-  await ctx.sessionController.openWorkspacePath({ path, ...(action === 'reveal' ? { action }
+  await ctx.desktopFiles.open({ path, ...(action === 'reveal' ? { action }
     : application === null ? {} : { application }) }, request.signal)
   return new Response(null, { status: 204, headers: { 'cache-control': 'no-store' } })
 }
@@ -116,14 +115,13 @@ async function handlePresentOpen(ctx: Context, request: Request): Promise<Respon
   try {
     const read = await readTarget(ctx, request, id, seq)
     if (read instanceof Response) return read
-    const { target, session } = read
+    const { target } = read
     const file = target.type === 'deliverables/presented' && isPresentedData(target.data) ? target.data.files[index] : undefined
     if (!isPresentedFile(file)) return new Response('Presented file not found in this Session result.', { status: 404 })
     request.signal.throwIfAborted()
-    const { absolutePath: path } = await ctx.workspaceFiles.stat({
-      sessionId: id as SessionId,
-      workspaceRoot: session.cwd ?? ctx.sandboxPolicy.workspaceRoot,
-    }, file.path, request.signal)
+    const scope = await ctx.workspaceFiles.scopeOf(id as SessionId, request.signal)
+    if (scope === undefined) return new Response('Presented file Session not found.', { status: 404 })
+    const { absolutePath: path } = await ctx.workspaceFiles.stat(scope, file.path, request.signal)
     return await openVerified(ctx, request, path, action)
   } catch (error: unknown) {
     request.signal.throwIfAborted()
@@ -212,6 +210,7 @@ async function handleChangesDownload(ctx: Context, request: Request): Promise<Re
 }
 
 /** The summary one `workspace/changes` event announced, without the Host working directory; 404 once the Host no longer serves it. */
+/** The summary one `workspace/changes` event announced, without its snapshot ids; 404 once the Host no longer serves it. */
 function handleChangesSummary(ctx: Context, request: Request): Response {
   const query = new URL(request.url).searchParams
   const id = query.get('sessionId')
@@ -219,8 +218,8 @@ function handleChangesSummary(ctx: Context, request: Request): Response {
   if (!id || seq === undefined) return new Response('Invalid change summary coordinates.', { status: 400 })
   const summary = ctx.workspaceChanges.summary(id as SessionId, seq)
   if (summary === undefined) return new Response('Change summary unavailable.', { status: 404 })
-  const { turn, files, total, added, deleted } = summary
-  return Response.json({ turn, files, total, added, deleted } satisfies ChangesSummary, { headers: { 'cache-control': 'no-store' } })
+  const { turn, cwd, files, total, added, deleted } = summary
+  return Response.json({ turn, cwd, files, total, added, deleted } satisfies ChangesSummary, { headers: { 'cache-control': 'no-store' } })
 }
 
 /** A changed file's coordinates from a route query, or the 400 to answer with. */
@@ -256,7 +255,7 @@ async function handleChangesOpen(ctx: Context, request: Request): Promise<Respon
   const { id, seq, index } = coordinates
   try {
     request.signal.throwIfAborted()
-    if (!ctx.sessionController.workspaceDesktop().available) return new Response('Host desktop unavailable.', { status: 409 })
+    if (!ctx.desktopFiles.hostDesktop().available) return new Response('Host desktop unavailable.', { status: 409 })
     const changes = ctx.workspaceChanges.summary(id, seq)
     if (changes === undefined) return new Response('Change summary unavailable.', { status: 404 })
     const workspaceRoot = changes.cwd

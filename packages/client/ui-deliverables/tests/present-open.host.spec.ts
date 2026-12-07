@@ -5,15 +5,15 @@ import { join } from 'node:path'
 import { LocalFileSystem } from '@deepseek-ai/dsh-fs-local'
 import { WorkspaceFiles } from '@deepseek-ai/dsh-api-workspace-files'
 import { Context } from '@deepseek-ai/cordis'
-import { HostConnectionService } from '@deepseek-ai/dsh-client-connection'
-import type { BrowserAuth } from '@deepseek-ai/dsh-client-connection/src/browser-auth.ts'
-import { SessionId } from '@deepseek-ai/dsh-session'
+import { ConnectionAuthentication, HostConnectionService } from '@deepseek-ai/dsh-client-connection'
+import type { SessionId } from '@deepseek-ai/dsh-session'
 import type { SessionEvent } from '@deepseek-ai/dsh-session'
 import { SessionQueryError } from '@deepseek-ai/dsh-session-query'
 import type { SessionEventReadRequest } from '@deepseek-ai/dsh-session-query'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { registerPresentOpen } from '../src/present-open.ts'
 import { presentedFileUrl, PRESENT_DOWNLOAD_PATH, PRESENT_OPEN_PATH } from '../src/presented.ts'
+import { brandString } from '@deepseek-ai/dsh-brand'
 
 const cleanups: Array<() => Promise<unknown>> = []
 afterEach(async () => {
@@ -33,44 +33,61 @@ async function fixture() {
   cleanups.push(() => ctx.fiber.dispose())
   const session: { cwd?: string } = { cwd }
   await ctx.plugin(LocalFileSystem, { cwd })
-  ctx.provide('sandboxPolicy', { workspaceRoot: cwd } as never)
+  // The workspace scope asks the policy for a live Session's root; this one applies the header directory, then the deployment root.
+  const resolvePolicy = ({ session: live }: { session: { header: { cwd?: string } } }) => ({ mode: 'read-only', workspaceRoot: live.header.cwd ?? cwd })
+  ctx.provide('sandboxPolicy', { workspaceRoot: cwd, resolve: resolvePolicy } as never)
   await ctx.plugin({
     inject: ['fs', 'sandboxPolicy'],
-    apply: (scope) => { new WorkspaceFiles(scope, { maxBytes: 1024, maxFileBytes: 1024, maxLines: 100, maxEntries: 100 }) },
+    apply: (scope) => {
+      new WorkspaceFiles(scope, {
+        maxBytes: 1024,
+        maxFileBytes: 1024,
+        maxLines: 100,
+        maxEntries: 100,
+        search: { maxResults: 100, maxEntries: 1000, graceMs: 3000, timeoutMs: 30000, stderrMaxBytes: 65536 },
+      })
+    },
   })
-  const resolveAgent = vi.fn<Context['sessionController']['resolveAgent']>(() => { throw new Error('Agent activation is unavailable') })
   const readEvent = vi.fn(async (request: SessionEventReadRequest) => {
     if (request.sessionId !== 'owner') throw new SessionQueryError('missing', 'SESSION_QUERY_SESSION_NOT_FOUND')
     if (request.seq !== 7) throw new SessionQueryError('missing', 'SESSION_QUERY_EVENT_NOT_FOUND')
     return { session, target: { type: 'deliverables/presented', data: { turn: 1, callId: 'present-call', files: [file] } } as SessionEvent }
   })
   ctx.provide('sessionQuery', { readEvent } as never)
+  // Every viewed Session is live with that header, so the workspace scope reads its original project without an Agent.
+  const live = vi.fn((id: SessionId) => ({ id, header: session }))
+  ctx.provide('sessions', { get: live } as never)
   const summary = vi.fn((id: SessionId, seq: number) => seq === 7 && id === 'owner'
     ? { turn: 1, cwd, files: [file], total: 1, added: 1, deleted: 0 }
     : undefined)
   ctx.provide('workspaceChanges', { summary } as never)
-  const opener = vi.fn(async (_request: { path: string; action?: 'reveal' }, _signal: AbortSignal) => ({ opened: true as const }))
-  const applications = vi.fn(async () => [{ id: 'player', name: 'Player', default: true, icon: null }])
-  ctx.provide('sessionController', { workspacePathApplications: applications, resolveAgent, openWorkspacePath: opener, workspaceDesktop: () => ({ name: 'desktop', available: true, fileManager: 'finder' }) } as never)
-  const connection = new HostConnectionService(ctx, [], {} as BrowserAuth)
-  const fiber = ctx.plugin({ inject: ['connection', 'sessionQuery', 'sessionController', 'workspaceChanges', 'workspaceFiles', 'fs', 'sandboxPolicy'], apply: registerPresentOpen })
+  const opener = vi.spyOn(ctx.desktopFiles, 'open').mockResolvedValue({ opened: true })
+  const applications = vi.spyOn(ctx.desktopFiles, 'applications')
+    .mockResolvedValue([{ id: 'player', name: 'Player', default: true, icon: null }])
+  vi.spyOn(ctx.desktopFiles, 'hostDesktop').mockReturnValue({ name: 'desktop', available: true, fileManager: 'finder' })
+  new ConnectionAuthentication(ctx)
+  const connection = new HostConnectionService(ctx, [])
+  const fiber = ctx.plugin({ inject: ['connection', 'sessionQuery', 'desktopFiles', 'workspaceChanges', 'workspaceFiles', 'fs', 'sandboxPolicy'], apply: registerPresentOpen })
   await fiber
   const handler = connection.createSharedFetchHandler('/api')
   const open = (query = '?sessionId=owner&seq=7&index=0', signal?: AbortSignal) => handler.fetch(new Request(
     `http://localhost${PRESENT_OPEN_PATH}${query}`, { method: 'POST', signal: signal ?? null },
-  ))
-  const download = (query = '?sessionId=owner&seq=7&index=0', method: 'GET' | 'HEAD' = 'GET') => handler.fetch(new Request(
-    `http://localhost${PRESENT_DOWNLOAD_PATH}${query}`, { method, signal: null },
-  ))
-  return { applications, root, cwd, ctx, fiber, file, session, readEvent, open, download, opener, handler, resolveAgent, summary }
+  ), connection.browserPeer)
+  const download = (query = '?sessionId=owner&seq=7&index=0', method: 'GET' | 'HEAD' = 'GET') => handler.fetch(
+    new Request(`http://localhost${PRESENT_DOWNLOAD_PATH}${query}`, { method, signal: null }), connection.browserPeer,
+  )
+  return {
+    browserPeer: connection.browserPeer, applications, root, cwd, ctx, fiber, file, session, readEvent, open, download, opener, handler,
+    live, summary,
+  }
 }
 
 describe('Presented workspace file native open route', () => {
   it('opens the source itself with current bytes and leaves it intact at disposal', async () => {
-    const { cwd, open, download, file, fiber, opener, handler, ctx } = await fixture()
+    const { browserPeer, cwd, open, download, file, fiber, opener, handler, ctx } = await fixture()
     const source = await realpath(join(cwd, file.path))
-    expect(presentedFileUrl(SessionId('owner'), 7, 0)).toBe('api/present.open?sessionId=owner&seq=7&index=0')
-    expect((await handler.fetch(new Request(`http://localhost${PRESENT_OPEN_PATH}`))).status).toBe(400)
+    expect(presentedFileUrl(brandString<SessionId>('owner'), 7, 0)).toBe('api/present.open?sessionId=owner&seq=7&index=0')
+    expect((await handler.fetch(new Request(`http://localhost${PRESENT_OPEN_PATH}`), browserPeer)).status).toBe(400)
     const early = await download()
     expect(early.status).toBe(200)
     expect(early.headers.get('content-disposition')).toBe("attachment; filename=\"____.docx\"; filename*=UTF-8''%E6%97%A5%E8%AE%B0%E6%A8%A1%E6%9D%BF.docx")
@@ -199,8 +216,8 @@ describe('Presented workspace file native open route', () => {
 
 
 it('reports the serving desktop and reveals only an authorized declared source', async () => {
-  const { cwd, file, open, opener, handler } = await fixture()
-  const info = await handler.fetch(new Request('http://localhost/api/present.host'))
+  const { browserPeer, cwd, file, open, opener, handler } = await fixture()
+  const info = await handler.fetch(new Request('http://localhost/api/present.host'), browserPeer)
   expect(await info.json()).toEqual({ name: 'desktop', available: true, fileManager: 'finder' })
   expect((await open('?sessionId=owner&seq=7&index=0&action=reveal')).status).toBe(204)
   expect(opener).toHaveBeenCalledWith({ path: await realpath(join(cwd, file.path)), action: 'reveal' }, expect.any(AbortSignal))
@@ -211,9 +228,9 @@ it('reports the serving desktop and reveals only an authorized declared source',
 })
 
 it('refuses native actions when the configured Host desktop is unavailable', async () => {
-  const { ctx, open, opener, handler } = await fixture()
-  vi.spyOn(ctx.sessionController, 'workspaceDesktop').mockReturnValue({ name: 'desktop', available: false, fileManager: 'finder' })
-  expect(await (await handler.fetch(new Request('http://localhost/api/present.host'))).json()).toMatchObject({ available: false })
+  const { browserPeer, ctx, open, opener, handler } = await fixture()
+  vi.spyOn(ctx.desktopFiles, 'hostDesktop').mockReturnValue({ name: 'desktop', available: false, fileManager: 'finder' })
+  expect(await (await handler.fetch(new Request('http://localhost/api/present.host'), browserPeer)).json()).toMatchObject({ available: false })
   for (const action of ['open', 'reveal']) {
     expect((await open(`?sessionId=owner&seq=7&index=0&action=${action}`)).status).toBe(409)
   }
@@ -231,11 +248,18 @@ it('refuses native opening without a matching Host mapping even when a same-name
 })
 
 it('opens a viewed child Session without activating an Agent', async () => {
-  const { session, readEvent, open, opener, resolveAgent } = await fixture()
+  const { session, readEvent, open, opener } = await fixture()
   readEvent.mockResolvedValueOnce({ session, target: { type: 'deliverables/presented', data: { turn: 1, callId: 'child', files: [{ path: '日记模板.docx' }] } } as SessionEvent })
   expect((await open('?sessionId=child&seq=7&index=0')).status).toBe(204)
   expect(opener).toHaveBeenCalledOnce()
-  expect(resolveAgent).not.toHaveBeenCalled()
+})
+
+it('refuses a presented file whose Session is neither live nor stored once its event was read', async () => {
+  const { session, readEvent, live, open, opener } = await fixture()
+  readEvent.mockResolvedValueOnce({ session, target: { type: 'deliverables/presented', data: { turn: 1, callId: 'gone', files: [{ path: '日记模板.docx' }] } } as SessionEvent })
+  live.mockReturnValueOnce(undefined as never)
+  expect((await open('?sessionId=gone&seq=7&index=0')).status).toBe(404)
+  expect(opener).not.toHaveBeenCalled()
 })
 
 it('uses the deployment workspace root when the viewed Session has no cwd', async () => {
@@ -247,17 +271,17 @@ it('uses the deployment workspace root when the viewed Session has no cwd', asyn
 
 
 it('queries handlers only after file authorization and forwards explicit application choices', async () => {
-  const { handler, applications, opener, open, ctx } = await fixture()
+  const { browserPeer, handler, applications, opener, open, ctx } = await fixture()
   const url = 'http://localhost/api/present.open?sessionId=owner&seq=7&index=0'
-  const response = await handler.fetch(new Request(url))
+  const response = await handler.fetch(new Request(url), browserPeer)
   expect(response.status).toBe(200)
   expect(await response.json()).toEqual([{ id: 'player', name: 'Player', default: true, icon: null }])
   expect(opener).not.toHaveBeenCalled()
   expect((await open('?sessionId=owner&seq=7&index=0&application=player')).status).toBe(204)
   expect(opener.mock.lastCall?.[0]).toMatchObject({ application: 'player' })
-  expect((await handler.fetch(new Request(url.replace('index=0', 'index=999')))).status).toBe(404)
+  expect((await handler.fetch(new Request(url.replace('index=0', 'index=999')), browserPeer)).status).toBe(404)
   vi.spyOn(ctx.fs, 'processPathFromHostPath').mockReturnValue(undefined)
-  expect((await handler.fetch(new Request(url))).status).toBe(422)
+  expect((await handler.fetch(new Request(url), browserPeer)).status).toBe(422)
   expect(applications).toHaveBeenCalledOnce()
 })
 
@@ -285,7 +309,7 @@ describe('Presented and changed file download routes', () => {
 
   it('downloads without a native desktop', async () => {
     const { ctx, download, opener } = await fixture()
-    vi.spyOn(ctx.sessionController, 'workspaceDesktop').mockReturnValue({ name: 'desktop', available: false, fileManager: 'finder' })
+    vi.spyOn(ctx.desktopFiles, 'hostDesktop').mockReturnValue({ name: 'desktop', available: false, fileManager: 'finder' })
     expect((await download()).status).toBe(200)
     expect(opener).not.toHaveBeenCalled()
   })
@@ -300,12 +324,12 @@ describe('Presented and changed file download routes', () => {
   })
 
   it('downloads a listed changed file through its summary', async () => {
-    const { handler, summary } = await fixture()
-    const response = await handler.fetch(new Request('http://localhost/api/changes.download?sessionId=owner&seq=7&index=0'))
+    const { handler, browserPeer, summary } = await fixture()
+    const response = await handler.fetch(new Request('http://localhost/api/changes.download?sessionId=owner&seq=7&index=0'), browserPeer)
     expect(response.status).toBe(200)
     expect(new Uint8Array(await response.arrayBuffer())).toEqual(Uint8Array.of(80, 75, 0, 255))
     expect(summary).toHaveBeenCalledWith('owner', 7)
-    expect((await handler.fetch(new Request('http://localhost/api/changes.download?sessionId=owner&seq=9&index=0'))).status).toBe(404)
-    expect((await handler.fetch(new Request('http://localhost/api/changes.download?sessionId=owner&seq=7'))).status).toBe(400)
+    expect((await handler.fetch(new Request('http://localhost/api/changes.download?sessionId=owner&seq=9&index=0'), browserPeer)).status).toBe(404)
+    expect((await handler.fetch(new Request('http://localhost/api/changes.download?sessionId=owner&seq=7'), browserPeer)).status).toBe(400)
   })
 })
