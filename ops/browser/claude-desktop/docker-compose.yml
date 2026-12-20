@@ -16,7 +16,7 @@ services:
       - "192.168.0.207:5901:5901"  # LAN access (user request 2026-11-20)
     volumes:
       - agent-home:/home/agent             # Chrome profile, extension login, Claude Code auth
-      - ./workspace:/home/agent/workspace  # shared folder with the host
+      - /opt/claude-desktop/workspace:/home/agent/workspace  # the container's work folder on the host (task files and X helpers; the ./workspace next to this compose is empty)
       - /root/temp/movie-maker-job/stories:/home/agent/stories:ro   # film stories, read-only (user request 2026-11-20)
     restart: unless-stopped
 
