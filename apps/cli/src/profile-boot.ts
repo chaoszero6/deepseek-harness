@@ -13,7 +13,7 @@
 import { existsSync, mkdirSync, mkdtempSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { FiberState, type Context } from '@deepseek-ai/cordis'
+import { type FiberState, type Context } from '@deepseek-ai/cordis'
 import {
   boot,
   readProfilePatches,
@@ -38,6 +38,9 @@ import { provideCmdline, type AppReady } from '@deepseek-ai/dsh-cmdline'
 import { createProcessShutdown, type ProcessShutdown } from './process-shutdown.ts'
 
 const NAME = 'dsh'
+
+/** Value mirror used because Cordis's const enum has no runtime object to import. */
+const FIBER_ACTIVE = 2 as FiberState.ACTIVE
 
 /** Launcher-owned readiness signal committed only after boot and host setup succeed. */
 function createAppReady(): { service: AppReady; commit(): void } {
@@ -351,7 +354,7 @@ export async function runProfile(options: RunProfileOptions): Promise<{ ctx: Con
     })
     app.current = ctx
     if (!signalShutdown.signal.aborted
-      && ctx.fiber.state === FiberState.ACTIVE
+      && ctx.fiber.state === FIBER_ACTIVE
       && ctx.get('loader') !== undefined) {
       appReady.commit()
     }
