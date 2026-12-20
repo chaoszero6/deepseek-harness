@@ -3,7 +3,7 @@ import type { ComponentType } from 'react'
 import type { InputTriggerCandidate } from '@deepseek-ai/dsh-client-ui-input-trigger/client'
 import {
   IconCompactOutlineRegular, IconDownloadOutlineRegular,
-  IconGoalOutlineRegular, IconPaperPlaneOutlineRegular, IconPlanOutlineRegular,
+  IconGoalOutlineRegular, IconPaperPlaneOutlineRegular, IconPlanOutlineRegular, IconTrashOutlineRegular,
   PermissionIconFullAccessRegular,
 } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { IconProps } from '@deepseek-ai/dsh-client-ui-primitives/client'
@@ -18,7 +18,7 @@ export type MenuSection = 'add' | 'commands'
 /** Row names per section, highest usage first; rows outside both lists close the Commands section in catalog order. */
 const SECTION_ROWS: Readonly<Record<MenuSection, readonly string[]>> = {
   add: ['file', 'goal', 'plan', 'feedback'],
-  commands: ['compact', 'permission', 'model', 'export'],
+  commands: ['compact', 'clear', 'permission', 'model', 'export'],
 }
 
 /** The dictionary keys and glyph of one built-in Host command's client face. */
@@ -43,6 +43,7 @@ const HOST_FACES: ReadonlyMap<BuiltinCommandName, HostFace> = new Map([
   hostFace('plan', IconPlanOutlineRegular),
   hostFace('feedback', IconPaperPlaneOutlineRegular),
   hostFace('compact', IconCompactOutlineRegular),
+  hostFace('clear', IconTrashOutlineRegular),
   hostFace('permission', PermissionIconFullAccessRegular),
   hostFace('export', IconDownloadOutlineRegular),
 ])

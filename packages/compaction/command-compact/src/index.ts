@@ -1,5 +1,5 @@
 /**
- * Human-facing `/compact` command over the backend-independent compaction seam.
+ * Human-facing `/compact` command over the backend-independent compaction seam, and `/clear`, which needs no model.
  * @module @deepseek-ai/dsh-command-compact
  */
 
@@ -8,9 +8,10 @@ import { brandString } from '@deepseek-ai/dsh-brand'
 import type { CommandDefinitionId } from '@deepseek-ai/dsh-commands/types'
 import { ManualCompactionError } from '@deepseek-ai/dsh-compaction'
 import type { CommandInvocation, CommandResult } from '@deepseek-ai/dsh-commands'
+import { executeClear } from './clear.ts'
 
 export const name = 'command-compact'
-export const inject = ['commands', 'compaction']
+export const inject = ['commands', 'compaction', 'sessions']
 
 const USAGE = 'Usage: /compact (no arguments)'
 
@@ -80,13 +81,14 @@ async function executeCompact(
 }
 
 /**
- * Register `/compact` for every composed human-command adapter.
- * @param ctx - context carrying the command registry and the compaction seam.
+ * Register `/compact` and `/clear` for every composed human-command adapter.
+ * @param ctx - context carrying the command registry, the compaction seam, and the Session store.
  */
 export function apply(ctx: Context): void {
   const active = new Set<Promise<CommandResult>>()
-  const handler = (invocation: CommandInvocation): Promise<CommandResult> => {
-    const operation = executeCompact(ctx, invocation)
+  type Execute = (ctx: Context, invocation: CommandInvocation) => Promise<CommandResult>
+  const tracked = (execute: Execute) => (invocation: CommandInvocation): Promise<CommandResult> => {
+    const operation = execute(ctx, invocation)
     active.add(operation)
     const retire = (): void => { active.delete(operation) }
     // Both branches retire without rethrowing, so the derived observer promise
@@ -103,7 +105,13 @@ export function apply(ctx: Context): void {
       definitionId: brandString<CommandDefinitionId>('@deepseek-ai/dsh-command-compact'),
       name: 'compact',
       description: 'Compact older conversation history',
-      handler,
+      handler: tracked(executeCompact),
+    })
+    yield ctx.commands.register({
+      definitionId: brandString<CommandDefinitionId>('@deepseek-ai/dsh-command-compact/clear'),
+      name: 'clear',
+      description: 'Clear the conversation context and delete its attachments',
+      handler: tracked(executeClear),
     })
   }, 'command-compact lifecycle')
 }

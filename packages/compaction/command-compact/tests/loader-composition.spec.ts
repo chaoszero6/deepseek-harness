@@ -19,6 +19,7 @@ import {
 } from '@deepseek-ai/dsh-compaction'
 import * as commandCompact from '@deepseek-ai/dsh-command-compact'
 import { type SessionId, SessionSeq } from '@deepseek-ai/dsh-session'
+import SessionStore from '@deepseek-ai/dsh-session-store'
 import { createUnpublishedSession, MemorySessionDataService } from '@deepseek-ai/dsh-agent-loop-testkit'
 
 const COMPACTION_ID = brandString<CompactionId>('loader-command-compact-test')
@@ -95,6 +96,7 @@ describe('command-compact real Loader composition', () => {
     context = new Context()
     context.baseUrl = pathToFileURL(root).href + '/'
     await context.plugin(Loader)
+    await context.plugin(SessionStore)
     await context.plugin(MemorySessionDataService)
     context.loader.builtins.include = Include
     const modules = new Map<string, unknown>([
@@ -126,6 +128,11 @@ describe('command-compact real Loader composition', () => {
       definitionId: '@deepseek-ai/dsh-command-compact',
       name: 'compact',
       description: 'Compact older conversation history',
+    })
+    expect(context.commands.list(agent)).toContainEqual({
+      definitionId: '@deepseek-ai/dsh-command-compact/clear',
+      name: 'clear',
+      description: 'Clear the conversation context and delete its attachments',
     })
     const execution = await context.commands.execute(agent, '/compact', [], new AbortController().signal)
     if (execution === undefined) throw new Error('Loader composition did not resolve /compact')

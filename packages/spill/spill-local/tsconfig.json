@@ -20,6 +20,9 @@
     },
     {
       "path": "../spill"
+    },
+    {
+      "path": "../../workspace/workspace"
     }
   ]
 }

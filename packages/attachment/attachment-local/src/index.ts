@@ -1,9 +1,11 @@
 /** Local durable attachment backend rooted below `DSH_HOME`. @module @deepseek-ai/dsh-attachment-local */
 
+import { rm } from 'node:fs/promises'
 import { join } from 'node:path'
 import { Context } from '@deepseek-ai/cordis'
 import z from '@deepseek-ai/schemastery'
 import { AttachmentStore } from '@deepseek-ai/dsh-attachment'
+import type { AttachmentId } from '@deepseek-ai/dsh-attachment/types'
 import type {
   FileAttachmentRef,
   ImageAttachmentLimits,
@@ -20,7 +22,7 @@ import type { NormalizationPolicy } from './normalization.ts'
 import { CompressionLimiter, compressionFailure } from './compression-limiter.ts'
 import { commitPreparedImageFile, normalizedImagePath, prepareImageFile, readImageFile, validateImageFile } from './store.ts'
 import {
-  readFileStreamVerbatim, saveFileStreamVerbatim, saveFileVerbatim, storedFilePath,
+  deleteStoredObject, readFileStreamVerbatim, saveFileStreamVerbatim, saveFileVerbatim, storedFilePath,
 } from './file-store.ts'
 import { readRequestImageFile, requestImageVariantId } from './request-image.ts'
 import type { RequestImageResizePolicy } from './request-image.ts'
@@ -276,6 +278,13 @@ export class LocalAttachmentStore extends AttachmentStore {
     signal?: AbortSignal,
   ): Promise<RequestImageAttachment> {
     return this.requestVersion(ref, target, undefined, signal)
+  }
+
+  override async deleteAttachments(ids: readonly AttachmentId[]): Promise<void> {
+    if (ids.length === 0) return
+    for (const id of ids) await deleteStoredObject(this.root, id)
+    // A request copy is named by its transform hash, which does not identify its source image.
+    await rm(join(this.cacheRoot, 'request-images'), { recursive: true, force: true })
   }
 
   private requestVersion(

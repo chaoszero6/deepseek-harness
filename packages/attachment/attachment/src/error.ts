@@ -28,6 +28,7 @@ const ATTACHMENT_ERROR_CODES = [
   'ATTACHMENT_PROJECTION_UNSUPPORTED',
   'IMAGE_REQUEST_TOO_LARGE',
   'ATTACHMENT_FILES_UNSUPPORTED',
+  'ATTACHMENT_DELETION_UNSUPPORTED',
 ] as const
 
 /** Stable attachment failure codes used for protocol error routing. */

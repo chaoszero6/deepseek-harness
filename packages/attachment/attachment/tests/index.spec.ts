@@ -174,6 +174,8 @@ describe('AttachmentStore.readImageRequest', () => {
       data: (async function* (): AsyncIterable<Uint8Array> { yield Uint8Array.of(1) })(),
       name: 'notes.txt',
     })).rejects.toMatchObject({ code: 'ATTACHMENT_FILES_UNSUPPORTED' })
+    await expect(store.deleteAttachments([ref.attachmentId]))
+      .rejects.toMatchObject({ code: 'ATTACHMENT_DELETION_UNSUPPORTED' })
     const fileRef = {
       attachmentId: brandString<AttachmentId>(`sha256:${'ab'.repeat(32)}`),
       name: 'notes.txt',

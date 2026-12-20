@@ -359,7 +359,11 @@ export class ScheduleService extends TypertRemoteService {
       const stop = ctx.on('workspace/session-stop', async ({ sessionId }) => {
         await this.stopSessionTasks(sessionId)
       })
+      const deleted = ctx.on('workspace/session-deleted', async ({ sessionId }) => {
+        await this.deleteSessionTasks(sessionId)
+      })
       return () => {
+        deleted()
         stop()
         activity()
       }
@@ -804,6 +808,15 @@ export class ScheduleService extends TypertRemoteService {
       if (active.length === 0) return
       await this.removeRows(active.map(task => task.record.id), 'schedule stop failed', true)
       for (const task of active) this.queueNotification(task, sessionId, 'deleted')
+    })
+  }
+
+  /** Remove every row that targets a permanently deleted Session, finished ones included. */
+  private async deleteSessionTasks(sessionId: SessionId): Promise<void> {
+    await this.serialize(async () => {
+      const tasks = [...(await this.getDomain()).table('tasks').entries()].map(([, task]) => task)
+        .filter(task => task.target.kind !== 'new' && task.target.sessionId === sessionId)
+      await this.removeRows(tasks.map(task => task.record.id), 'schedule deletion failed', true)
     })
   }
 

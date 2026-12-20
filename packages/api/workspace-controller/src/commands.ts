@@ -11,8 +11,10 @@ import {
   WorkspaceArchivedSessionPinError,
   WorkspaceMoveInvalidError,
   WorkspaceOrderInvalidError,
+  WorkspaceSessionInUseError,
   WorkspaceUnknownSessionError,
 } from '@deepseek-ai/dsh-workspace'
+import { SessionDeletionUnsupportedError } from '@deepseek-ai/dsh-session-persistence'
 import { errorMessage } from '@deepseek-ai/dsh-error'
 import { RemoteError, remoteErrorOf } from '@deepseek-ai/dsh-typert-protocol'
 import { workspaceView } from './feed.ts'
@@ -24,13 +26,16 @@ import type {
   WorkspaceCreateRequest,
   WorkspaceCreateValue,
   WorkspaceDeleteRequest,
+  WorkspaceDeleteSessionRequest,
   WorkspaceDeleteValue,
+  WorkspaceDeleteWithSessionsRequest,
   WorkspaceInsertBeforeRequest,
   WorkspaceInsertSessionBeforeRequest,
   WorkspaceOrderValue,
   WorkspacePinSessionRequest,
   WorkspacePinValue,
   WorkspaceRenameRequest,
+  WorkspaceSessionDeletionValue,
   WorkspaceUnarchiveSessionRequest,
   WorkspaceUnpinSessionRequest,
   WorkspaceValue,
@@ -107,6 +112,37 @@ export class WorkspaceCommands {
         throw workspaceNotFound(request.workspaceId)
       }
       return { deleted: true }
+    })
+  }
+
+  /**
+   * Permanently delete one Session with its subagents, side conversations, and unshared attachments.
+   * @param request - Session identity to delete.
+   * @returns what was removed and whether anything may remain.
+   */
+  async deleteSession(request: WorkspaceDeleteSessionRequest): Promise<WorkspaceSessionDeletionValue> {
+    try {
+      return await this.ctx.workspaceRegistry.deleteSessions([request.sessionId])
+    } catch (error) {
+      throw deletionFailure(error)
+    }
+  }
+
+  /**
+   * Permanently delete one Workspace registration and every Session it accounts. The directory is not changed.
+   * @param request - Workspace identity to delete.
+   * @returns what was removed and whether anything may remain.
+   */
+  deleteWithSessions(request: WorkspaceDeleteWithSessionsRequest): Promise<WorkspaceSessionDeletionValue> {
+    return this.enqueue(async () => {
+      let deletion: WorkspaceSessionDeletionValue | undefined
+      try {
+        deletion = await this.ctx.workspaceRegistry.deleteWithSessions(brandString<WorkspaceId>(request.workspaceId))
+      } catch (error) {
+        throw deletionFailure(error)
+      }
+      if (deletion === undefined) throw workspaceNotFound(request.workspaceId)
+      return deletion
     })
   }
 
@@ -274,6 +310,20 @@ export class WorkspaceCommands {
     this.operationTail = result.then(() => undefined, () => undefined)
     return result
   }
+}
+
+/** Map an expected deletion refusal to its stable Remote code; any other failure passes through. */
+function deletionFailure(error: unknown): unknown {
+  if (error instanceof WorkspaceUnknownSessionError) {
+    return new RemoteError('session/not-found', error.message, { sessionId: error.sessionId }, { cause: error })
+  }
+  if (error instanceof WorkspaceSessionInUseError) {
+    return new RemoteError('workspace/session-in-use', error.message, { sessionId: error.sessionId }, { cause: error })
+  }
+  if (error instanceof SessionDeletionUnsupportedError) {
+    return new RemoteError('workspace/session-deletion-unsupported', error.message, { sessionId: error.sessionId }, { cause: error })
+  }
+  return error
 }
 
 function workspaceNotFound(workspaceId: WorkspaceId): RemoteError<'workspace/not-found'> {

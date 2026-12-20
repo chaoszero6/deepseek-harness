@@ -4,7 +4,7 @@ import { Service, type Context } from '@deepseek-ai/cordis'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import type { RemoteFailure } from '@deepseek-ai/dsh-typert-protocol'
 import type { WorkspaceId } from '@deepseek-ai/dsh-workspace/types'
-import type { WorkspaceView } from '../types.ts'
+import type { WorkspaceSessionDeletionValue, WorkspaceView } from '../types.ts'
 import type { ClientWorkspaceModel, WorkspaceSnapshot } from './model.ts'
 
 /** Structured create failure for callers that distinguish Host business errors. */
@@ -29,6 +29,19 @@ export class WorkspaceArchiveError extends Error {
   /** @param rpcError - Host business or folded carrier failure. */
   constructor(readonly rpcError: RemoteFailure) {
     super(`workspace session archive failed: ${rpcError.code}: ${rpcError.message}`)
+  }
+}
+
+/**
+ * Permanent deletion failed on the Host. `rpcError.code` is `workspace/session-in-use` when a Session could not be
+ * released and `workspace/session-deletion-unsupported` when the mounted storage cannot delete.
+ */
+export class WorkspaceDeletionError extends /* plain-error: callers match this class, like its siblings. */ Error {
+  override readonly name = 'WorkspaceDeletionError'
+
+  /** @param rpcError - Host business or folded carrier failure. */
+  constructor(readonly rpcError: RemoteFailure) {
+    super(`permanent deletion failed: ${rpcError.code}: ${rpcError.message}`)
   }
 }
 
@@ -72,6 +85,20 @@ export interface IWorkspaces {
    * @param workspaceId - target Workspace.
    */
   delete(workspaceId: WorkspaceId): Promise<void>
+  /**
+   * Permanently delete one Session with its subagents, side conversations, and unshared attachments.
+   * @param sessionId - Session to delete.
+   * @returns what the Host removed and whether anything may remain.
+   * @throws {WorkspaceDeletionError} when the Host refuses.
+   */
+  deleteSession(sessionId: SessionId): Promise<WorkspaceSessionDeletionValue>
+  /**
+   * Permanently delete a Workspace and every Session in it; its directory stays.
+   * @param workspaceId - target Workspace.
+   * @returns what the Host removed and whether anything may remain.
+   * @throws {WorkspaceDeletionError} when the Host refuses.
+   */
+  deleteWithSessions(workspaceId: WorkspaceId): Promise<WorkspaceSessionDeletionValue>
   /**
    * Move a Workspace within the Host registry order.
    * @param workspaceId - Workspace to move.
@@ -157,6 +184,18 @@ export class WorkspaceController extends Service implements IWorkspaces {
   async delete(workspaceId: WorkspaceId): Promise<void> {
     const result = await this.model.delete(workspaceId)
     if (!result.ok) throw commandError('delete', result.error)
+  }
+
+  async deleteSession(sessionId: SessionId): Promise<WorkspaceSessionDeletionValue> {
+    const result = await this.model.deleteSession(sessionId)
+    if (!result.ok) throw new WorkspaceDeletionError(result.error)
+    return result.value
+  }
+
+  async deleteWithSessions(workspaceId: WorkspaceId): Promise<WorkspaceSessionDeletionValue> {
+    const result = await this.model.deleteWithSessions(workspaceId)
+    if (!result.ok) throw new WorkspaceDeletionError(result.error)
+    return result.value
   }
 
   async insertBefore(workspaceId: WorkspaceId, beforeWorkspaceId?: WorkspaceId): Promise<void> {

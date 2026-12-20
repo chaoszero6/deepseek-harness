@@ -32,7 +32,8 @@
  *
  * `ctx.agents.get(id)` still returns a bare {@link Agent} — the handle is
  * exposed only to the consumer owner that created it; the structural provider
- * reaches the same teardown internally.
+ * reaches the same teardown internally. The registry uses the disposer itself
+ * only when the Session is deleted permanently (`workspace/session-deleting`).
  */
 interface AgentHandle {
   agent: Agent

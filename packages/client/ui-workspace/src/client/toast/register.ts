@@ -111,6 +111,14 @@ export function registerToasts(
         }),
       }),
     }, ToastEntry<PropsRuntime<'workspace.toast', 'forkRequiresOpen'>>)
+    yield ctx.slots.register({
+      name: 'workspace.toast', key: 'permanentlyDeleted', locale: 'workspace',
+      inject: (): ToastDisplayInjected<'permanentlyDeleted'> => ({
+        display: (notice, t) => notice.complete
+          ? { text: t('toast.deleted'), tone: 'success' }
+          : { text: t('toast.deletedIncomplete'), tone: 'warning', holdMs: 6000 },
+      }),
+    }, ToastEntry<PropsRuntime<'workspace.toast', 'permanentlyDeleted'>>)
     for (const key of ['archived', 'stoppedAndArchived', 'workspaceSessionsArchived'] as const) {
       yield ctx.slots.register({
         name: 'workspace.toast', key, locale: 'workspace', store: viewStore, inject: archiveInjected,

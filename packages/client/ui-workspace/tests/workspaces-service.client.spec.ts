@@ -200,6 +200,12 @@ class FakeWorkspaces implements IWorkspaces {
   declare readonly create: IWorkspaces['create']
   declare readonly rename: IWorkspaces['rename']
   declare readonly delete: IWorkspaces['delete']
+  readonly deleteSession = vi.fn<IWorkspaces['deleteSession']>(async sessionId => ({
+    deletedSessionIds: [sessionId], deletedAttachments: 0, sharedAttachments: 0, complete: true,
+  }))
+  readonly deleteWithSessions = vi.fn<IWorkspaces['deleteWithSessions']>(async () => ({
+    deletedSessionIds: [], deletedAttachments: 0, sharedAttachments: 0, complete: false,
+  }))
   declare readonly insertBefore: IWorkspaces['insertBefore']
   declare readonly insertSessionBefore: IWorkspaces['insertSessionBefore']
   readonly pinCalls: SessionId[] = []
@@ -1768,6 +1774,20 @@ describe('UiWorkspaceService', () => {
     expect(b.sessions.retained[0]!.release).toHaveBeenCalledOnce()
     // With nothing selected the archive leaves the selection alone.
     await b.uiWorkspace.archiveAllSessions(wid('alpha'))
+  })
+
+  it('clears the selection when a permanent deletion removes the current Session', async () => {
+    const b = bench({ sessions: sessionState([summary('current')]) })
+    b.uiWorkspace.openSession(sid('current'))
+    await expect(b.uiWorkspace.deletePermanently({ kind: 'session', sessionId: sid('other') })).resolves.toEqual({ complete: true })
+    expect(b.sessions.retained[0]!.release).not.toHaveBeenCalled()
+    b.workspaces.deleteWithSessions.mockResolvedValueOnce({
+      deletedSessionIds: [sid('current')], deletedAttachments: 0, sharedAttachments: 0, complete: false,
+    })
+    await expect(b.uiWorkspace.deletePermanently({ kind: 'workspace', workspaceId: wid('alpha') })).resolves.toEqual({ complete: false })
+    expect(b.sessions.retained[0]!.release).toHaveBeenCalledOnce()
+    // With nothing selected the deletion leaves the selection alone.
+    await b.uiWorkspace.deletePermanently({ kind: 'session', sessionId: sid('current') })
   })
 
   it('forwards unarchive commands and preserves failures', async () => {

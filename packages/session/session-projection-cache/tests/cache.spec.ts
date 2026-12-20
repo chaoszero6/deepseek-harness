@@ -448,6 +448,20 @@ describe('SessionProjectionCache write policy', () => {
     await expect(ctx.sessionProjectionCache.write(clean)).rejects.toThrow('not losslessly JSON-serializable')
   })
 
+  it('removes the record of a deleted session, refuses its late writes, and accepts the id again', async () => {
+    const { ctx, root } = await harness()
+    const id = brandString<SessionId>('deleted')
+    const session = await createLiveSession(ctx, { id })
+    await ctx.sessionProjectionCache.write(session)
+    expect(await storedRows(root, id)).toBeDefined()
+    await ctx.parallel('workspace/session-deleted', { sessionId: id })
+    await ctx.sessionProjectionCache.write(session)
+    expect(await storedRows(root, id)).toBeUndefined()
+    ctx.emit('session/created', session as never)
+    await ctx.sessionProjectionCache.write(session)
+    expect(await storedRows(root, id)).toBeDefined()
+  })
+
   it('plugin disposal clears armed interval timers and leaves cleaned sessions alone', async () => {
     vi.useFakeTimers()
     const { ctx, root, fiber } = await harness({ config: { writeEveryEvents: 100, writeIntervalMs: 5000 } })

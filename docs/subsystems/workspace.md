@@ -174,6 +174,10 @@ interface SessionActivity {
 
 `archiveAllSessions(workspaceId)` archives every unarchived Session a Workspace accounts in one durable write and drops their pins; the Workspace, its accounting slots, and already archived members stay unchanged, so each Session can be restored individually. It asks the waterfall once per candidate and, when any candidate is active, rejects with `WorkspaceActiveSessionsError` (`workspaceId`, `sessions`, each entry carrying `sessionId` and `activity`) without writing; the controller maps it to `workspace/sessions-active`. It never stops work. It resolves the newly archived ids in Workspace order, an empty list when none remained, or `undefined` for an unknown Workspace, which the controller reports as `workspace/not-found`. Deleting the Workspace afterwards leaves the archive set unchanged, so those Sessions stay hidden from the default list under Ungrouped.
 
+## Permanent deletion
+
+`deleteSessions(ids)` and `deleteWithSessions(workspaceId)` remove Sessions for good. The registry hides the Sessions, stops their work, asks owners to release them through `workspace/session-deleting`, removes unshared attachments and then the logs, and asks every store keyed by Session id to drop its data through `workspace/session-deleted`. Subagents and side conversations go with their Session; forks stay. The [registry package](../../packages/workspace/workspace/README.md#api-behavior) documents the failure guarantees and what the deletion does not cover.
+
 ## Consumers
 
 [`dsh-workspace-controller`](../../packages/api/workspace-controller) serves workspace CRUD to GUI clients over `ctx.workspaceRegistry`, and [`dsh-session-controller`](../../packages/api/session-controller) performs the create-session-then-attach flow above. [dsh-agent-instructions](../../packages/context/agent-instructions) is **not** a consumer despite the name: it discovers AGENTS.md-style instruction files under an agent's own cwd and never touches `ctx.workspaceRegistry` — the shared word refers to the user's working directory, not to this registry's entities.
@@ -448,6 +452,20 @@ Host service backing the generated `ctx.remote.workspace` namespace.
 @Remote('delete') delete(request: WorkspaceDeleteRequest): Promise<WorkspaceDeleteValue>
 
 /**
+ * Permanently delete one Session, its subagents, side conversations, and unshared attachments.
+ * @param request - Session identity to delete.
+ * @returns what was removed and whether anything may remain.
+ */
+@Remote('deleteSession') deleteSession(request: WorkspaceDeleteSessionRequest): Promise<WorkspaceSessionDeletionValue>
+
+/**
+ * Permanently delete one Workspace registration and every Session in it, keeping the directory.
+ * @param request - Workspace identity to delete.
+ * @returns what was removed and whether anything may remain.
+ */
+@Remote('deleteWithSessions') deleteWithSessions(request: WorkspaceDeleteWithSessionsRequest): Promise<WorkspaceSessionDeletionValue>
+
+/**
  * Move one Workspace within the registry display order.
  * @param request - moved Workspace and optional anchor.
  * @returns the complete resulting Workspace order.
@@ -719,6 +737,28 @@ archiveAllSessions(workspaceId: WorkspaceId): Promise<readonly SessionId[] | und
 unarchiveSession(sessionId: SessionId): Promise<void>
 
 /**
+ * Permanently delete Sessions with their subagents, their side conversations, and every attachment no other
+ * Session uses. Running work is stopped first. Forks and rewinds are separate conversations and stay. The call
+ * archives the Sessions before it removes anything, so a deletion that fails part-way leaves hidden Sessions and
+ * can be repeated.
+ * @param sessionIds - The Sessions to delete.
+ * @returns what was removed and whether anything may remain.
+ * @throws {WorkspaceUnknownSessionError} before any change when a Session does not exist.
+ * @throws {SessionDeletionUnsupportedError} before any change when the Session storage cannot delete.
+ * @throws {WorkspaceSessionInUseError} when a Session could not be released; its data stays stored.
+ */
+deleteSessions(sessionIds: readonly SessionId[]): Promise<SessionDeletion>
+
+/**
+ * Permanently delete every Session of one Workspace, archived ones included, as {@link deleteSessions} does, then
+ * the Workspace registration. The Workspace directory and the files in it are never changed.
+ * @param id - Workspace to delete.
+ * @returns what was removed, or `undefined` when no Workspace has that id.
+ * @throws {WorkspaceSessionInUseError} when a Session could not be released; the Workspace stays registered.
+ */
+deleteWithSessions(id: WorkspaceId): Promise<SessionDeletion | undefined>
+
+/**
  * Pin one session durably, prepending it to the registry-global pin set.
  * The session must exist (live or in session persistence) and must not be
  * archived. An already pinned id resolves without writing or reordering.
@@ -793,6 +833,45 @@ Admit optional follow-up work after durable archival and any stop requests. Disp
  * @mode parallel
  */
 'workspace/session-archived'(request: SessionActivityRequest): Promise<void> | void
+```
+
+Source: [`packages/workspace/workspace/src/index.ts`](../../packages/workspace/workspace/src/index.ts)
+
+<a id="workspacesession-deleted--parallel"></a>
+
+#### `workspace/session-deleted` — parallel
+
+Remove everything a plugin stores under the id of a Session that no longer exists. Dispatched after the Session's log is gone; a listener must also refuse later writes for that id. The registry awaits every listener inside its write queue. A rejection is logged and reported as an incomplete deletion.
+
+```ts cordis-catalog
+/**
+ * Remove everything a plugin stores under the id of a Session that no longer exists. Dispatched after the
+ * Session's log is gone; a listener must also refuse later writes for that id. The registry awaits every
+ * listener inside its write queue. A rejection is logged and reported as an incomplete deletion.
+ * @param request - the deleted Session.
+ * @mode parallel
+ */
+'workspace/session-deleted'(request: SessionActivityRequest): Promise<void> | void
+```
+
+Source: [`packages/workspace/workspace/src/index.ts`](../../packages/workspace/workspace/src/index.ts)
+
+<a id="workspacesession-deleting--parallel"></a>
+
+#### `workspace/session-deleting` — parallel
+
+Release every process-local hold on a Session that is about to be deleted permanently: stop its Agent and close its log. Dispatched after `workspace/session-stop`, inside the registry's write queue, so a listener must not call a registry mutation. The registry awaits every listener; a rejection cancels the deletion before any stored data is removed.
+
+```ts cordis-catalog
+/**
+ * Release every process-local hold on a Session that is about to be deleted permanently: stop its Agent and
+ * close its log. Dispatched after `workspace/session-stop`, inside the registry's write queue, so a listener
+ * must not call a registry mutation. The registry awaits every listener; a rejection cancels the deletion
+ * before any stored data is removed.
+ * @param request - the Session being deleted.
+ * @mode parallel
+ */
+'workspace/session-deleting'(request: SessionActivityRequest): Promise<void> | void
 ```
 
 Source: [`packages/workspace/workspace/src/index.ts`](../../packages/workspace/workspace/src/index.ts)

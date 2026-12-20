@@ -114,6 +114,31 @@ export class TestWorkspaces implements IWorkspaces {
   }
 
   /**
+   * Permanently delete a session (recorded). The default reports a complete deletion.
+   * @param sessionId - session to delete.
+   * @returns the deletion outcome.
+   */
+  async deleteSession(sessionId: SessionId): ReturnType<IWorkspaces['deleteSession']> {
+    this.calls.push({ method: 'deleteSession', args: [sessionId] })
+    const stub = this.stubs.get('deleteSession')
+    if (stub !== undefined) return await (stub(sessionId) as ReturnType<IWorkspaces['deleteSession']>)
+    return { deletedSessionIds: [sessionId], deletedAttachments: 0, sharedAttachments: 0, complete: true }
+  }
+
+  /**
+   * Permanently delete a Workspace with its sessions (recorded). The default reports its listed sessions.
+   * @param workspaceId - target workspace.
+   * @returns the deletion outcome.
+   */
+  async deleteWithSessions(workspaceId: WorkspaceId): ReturnType<IWorkspaces['deleteWithSessions']> {
+    this.calls.push({ method: 'deleteWithSessions', args: [workspaceId] })
+    const stub = this.stubs.get('deleteWithSessions')
+    if (stub !== undefined) return await (stub(workspaceId) as ReturnType<IWorkspaces['deleteWithSessions']>)
+    const deletedSessionIds = this.list.getSnapshot().items.find(item => item.workspaceId === workspaceId)?.sessionIds ?? []
+    return { deletedSessionIds, deletedAttachments: 0, sharedAttachments: 0, complete: true }
+  }
+
+  /**
    * Move a Workspace in display order (recorded; default no-op).
    * @param workspaceId - Workspace to move.
    * @param beforeWorkspaceId - Anchor; omitted appends.

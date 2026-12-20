@@ -140,7 +140,7 @@ Normalization and request projection are deterministic. An unchanged attachment 
 
 These limits describe what this storage can and cannot do; they are current package constraints.
 
-- **Images are kept forever** — stored images are never deleted automatically, and nothing collects unreferenced objects.
+- **No automatic cleanup** — images and files stay until a session deletion or `/clear` removes them; nothing collects other unreferenced objects. Deleting any attachment also empties the derived request-image cache, which refills on demand.
 - **Local to this machine** — images live on the machine that runs the harness; other hosts cannot read them.
 - **Animated GIF becomes static** — normalization retains only the first frame; animation is outside the version-one image contract.
 - **Encoder output is versioned** — the installed Sharp/libvips build pins normalization and request bytes; an encoder or transform-version upgrade re-addresses future variants while existing objects remain valid.

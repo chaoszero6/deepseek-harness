@@ -10,6 +10,7 @@ import { Context, Service } from '@deepseek-ai/cordis'
 import type { SessionEvent, SessionHeader, SessionId, SessionLogOffset } from '@deepseek-ai/dsh-session'
 import type { SessionHandle, SessionAccess } from './handle.ts'
 import type { SessionLocation } from './errors.ts'
+import { SessionDeletionUnsupportedError } from './errors.ts'
 import type { SessionPersistenceRevision } from './revision.ts'
 
 // Re-export the metadata vocabulary so Consumers import it from the Service Definition.
@@ -26,6 +27,7 @@ export type {
 export {
   SessionAlreadyExistsError,
   SessionAlreadyOwnedError,
+  SessionDeletionUnsupportedError,
   SessionFormatUnsupportedError,
   SessionHandleClosedError,
   SessionOwnershipLostError,
@@ -35,6 +37,8 @@ export {
   sessionFormatVersionRefusal,
 } from './errors.ts'
 export type { SessionLocation } from './errors.ts'
+export { CONTEXT_CLEAR_PROVIDER, attachmentIdsIn, findUnreferencedAttachments } from './attachment-references.ts'
+export type { AttachmentReferenceCheck } from './attachment-references.ts'
 export {
   SESSION_FORK_INHERITED_COUNT_MISMATCH,
   assertContiguous,
@@ -165,6 +169,9 @@ export abstract class SessionPersistence extends Service {
   /** Process-local instance identity, stable through Context proxies and distinct after service replacement. */
   readonly identity: symbol = Symbol('sessionPersistence')
 
+  /** Whether {@link delete} removes Sessions; callers check it before they remove related data. */
+  readonly supportsDeletion: boolean = false
+
   constructor(ctx: Context) {
     super(ctx, 'sessionPersistence')
   }
@@ -239,6 +246,22 @@ export abstract class SessionPersistence extends Service {
    * @returns one snapshot per stored session.
    */
   abstract list(options?: SessionPersistenceListOptions): Promise<readonly SessionPersistenceSnapshot[]>
+
+  /**
+   * Permanently remove one stored session and every artifact that holds its
+   * events, including retained older format generations. The caller first
+   * releases the session's write handle. Forks are separate sessions and
+   * keep their own events. Backends without deletion keep this default
+   * rejection, which changes nothing.
+   * @param id - the stored session to remove.
+   * @returns resolution once the session is absent from `stat` and `list`.
+   * @throws {SessionDeletionUnsupportedError} when the backend cannot delete.
+   * @throws {SessionPersistenceNotFoundError} when the session does not exist.
+   * @throws {SessionAlreadyOwnedError} while a write handle owns the session.
+   */
+  delete(id: SessionId): Promise<void> {
+    return Promise.reject(new SessionDeletionUnsupportedError(id))
+  }
 }
 
 export default SessionPersistence

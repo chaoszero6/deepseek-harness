@@ -5,6 +5,8 @@
  * @module @deepseek-ai/dsh-session-projection-cache
  */
 
+// Type-only: the `workspace/session-deleted` event.
+import type {} from '@deepseek-ai/dsh-workspace'
 import { Context, Service } from '@deepseek-ai/cordis'
 import z from '@deepseek-ai/schemastery'
 import { snapshotJsonValue } from '@deepseek-ai/dsh-util-values'
@@ -113,6 +115,8 @@ export class SessionProjectionCache extends Service {
 
   private table?: KvTable<SessionId, CheckpointRecord>
   private readonly dirty = new Map<Session, DirtyState>()
+  /** Permanently deleted Sessions, whose queued detach write must not store a record again. */
+  private readonly deleted = new Set<SessionId>()
 
   constructor(ctx: Context, public config: Config) {
     super(ctx, 'sessionProjectionCache')
@@ -250,6 +254,7 @@ export class SessionProjectionCache extends Service {
     // the store, would leave the seed-derived values (the title) unreadable
     // on the cold list. The creation write captures the seed-derived cut.
     this.ctx.on('session/created', (session: Session) => {
+      this.deleted.delete(session.id)
       void this.flushSoft(session, 'create')
     })
 
@@ -261,6 +266,13 @@ export class SessionProjectionCache extends Service {
       void this.flushSoft(session, 'detach')
       this.markClean(session)
       this.dirty.delete(session)
+    })
+
+    // The detach write above may still be queued: refuse it, then remove the
+    // record behind any write that already reached the chain.
+    this.ctx.on('workspace/session-deleted', async ({ sessionId }) => {
+      this.deleted.add(sessionId)
+      await this.requireTable().delete(sessionId)
     })
 
     // With the plugin (their sessions outlive the cache): clear pending
@@ -306,6 +318,7 @@ export class SessionProjectionCache extends Service {
     if (detached === undefined) {
       throw new TypeError('projection checkpoint is not losslessly JSON-serializable (a unit state violates the plain-JSON contract)')
     }
+    if (this.deleted.has(id)) return
     await this.requireTable().put(id, { identity, rows: detached as CheckpointRecord['rows'] })
   }
 

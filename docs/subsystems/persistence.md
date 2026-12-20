@@ -436,6 +436,20 @@ abstract stat(id: SessionId, options?: SessionPersistenceStatOptions): Promise<S
  * @returns one snapshot per stored session.
  */
 abstract list(options?: SessionPersistenceListOptions): Promise<readonly SessionPersistenceSnapshot[]>
+
+/**
+ * Permanently remove one stored session and every artifact that holds its
+ * events, including retained older format generations. The caller first
+ * releases the session's write handle. Forks are separate sessions and
+ * keep their own events. Backends without deletion keep this default
+ * rejection, which changes nothing.
+ * @param id - the stored session to remove.
+ * @returns resolution once the session is absent from `stat` and `list`.
+ * @throws {SessionDeletionUnsupportedError} when the backend cannot delete.
+ * @throws {SessionPersistenceNotFoundError} when the session does not exist.
+ * @throws {SessionAlreadyOwnedError} while a write handle owns the session.
+ */
+delete(id: SessionId): Promise<void>
 ```
 
 Types: [SessionId](core.md)

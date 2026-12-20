@@ -19,11 +19,18 @@ import type { Agent } from './types.ts'
  * the user's own stop does — `agent.cancel({ kind: 'user' })`, but without
  * the stop button's `keepInbox`, so queued input is discarded with a logged
  * inbox splice instead of waking the archived Session later. Nothing is
- * awaited to settlement. Both listeners live as long as `ctx`'s fiber.
+ * awaited to settlement. `workspace/session-deleting` is different: it stops
+ * the Agent and waits until its log is closed. The listeners live as long as
+ * `ctx`'s fiber.
  * @param ctx - the registry's registration context.
  * @param lookup - the registry's live-Agent lookup by Session id.
+ * @param retire - stop and release the live Agent of a Session that is being deleted.
  */
-export function installTurnArchiveAdmission(ctx: Context, lookup: (sessionId: SessionId) => Agent | undefined): void {
+export function installTurnArchiveAdmission(
+  ctx: Context,
+  lookup: (sessionId: SessionId) => Agent | undefined,
+  retire: (sessionId: SessionId) => Promise<void>,
+): void {
   ctx.on('workspace/session-activity', async ({ sessionId }, next) => {
     const running = lookup(sessionId)?.status === 'running'
     const rest = await next()
@@ -35,4 +42,5 @@ export function installTurnArchiveAdmission(ctx: Context, lookup: (sessionId: Se
     const agent = lookup(sessionId)
     if (agent?.status === 'running') agent.cancel({ kind: 'user' })
   })
+  ctx.on('workspace/session-deleting', ({ sessionId }) => retire(sessionId))
 }

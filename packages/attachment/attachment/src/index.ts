@@ -5,6 +5,7 @@ import { Context, Service } from '@deepseek-ai/cordis'
 import { admitEncodedFile as admitFileInput, admitEncodedImages } from './admission.ts'
 import { AttachmentError, isAttachmentError as matchesAttachmentError } from './error.ts'
 import type {
+  AttachmentId,
   AdmittedPromptContentPart,
   AttachmentAdmissionPart,
   EncodedFileAttachment,
@@ -288,6 +289,23 @@ export abstract class AttachmentStore extends Service {
     ))
   }
 
+
+  /**
+   * Permanently remove stored objects, with every display name and derived
+   * copy of them. Content is shared between Sessions, so the caller first
+   * establishes that no retained Session refers to any of these ids. An id
+   * without a stored object is not an error. Backends without removal keep
+   * this default rejection.
+   * @param ids - image and file attachment ids to remove.
+   * @returns resolution once every object is gone.
+   */
+  deleteAttachments(ids: readonly AttachmentId[]): Promise<void> {
+    void ids
+    return Promise.reject(new AttachmentError(
+      'The mounted attachment provider cannot delete stored attachments.',
+      'ATTACHMENT_DELETION_UNSUPPORTED',
+    ))
+  }
 }
 
 export default AttachmentStore

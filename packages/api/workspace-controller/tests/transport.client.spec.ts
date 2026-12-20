@@ -376,6 +376,13 @@ describe('WorkspaceController', () => {
     expect(mock.log.requests('workspace/archiveAllSessions')).toEqual([{ workspaceId: 'one' }])
     await expect(controller.pinSession(sid('session'))).resolves.toBeUndefined()
     await expect(controller.unpinSession(sid('session'))).resolves.toBeUndefined()
+    const deletion = { deletedSessionIds: [sid('session')], deletedAttachments: 1, sharedAttachments: 0, complete: true }
+    mock.remote.workspace.deleteSession.mockResolvedValueOnce({ ok: true, value: deletion })
+    await expect(controller.deleteSession(sid('session'))).resolves.toEqual(deletion)
+    expect(mock.log.requests('workspace/deleteSession')).toEqual([{ sessionId: 'session' }])
+    mock.remote.workspace.deleteWithSessions.mockResolvedValueOnce({ ok: true, value: deletion })
+    await expect(controller.deleteWithSessions(wid('one'))).resolves.toEqual(deletion)
+    expect(mock.log.requests('workspace/deleteWithSessions')).toEqual([{ workspaceId: 'one' }])
     await expect(controller.delete(wid('one'))).resolves.toBeUndefined()
     // Each command crosses the wire as one positional request object.
     expect(mock.log.requests('workspace/create')).toEqual([{ path: '/work/created' }])
@@ -424,6 +431,13 @@ describe('WorkspaceController', () => {
       name: 'WorkspaceArchiveError',
       rpcError: { code: 'workspace/session-active', details: { activity: [{ kind: 'probe' }, { kind: 'probe-items', items: [{ id: 'item-1' }] }] } },
     })
+    const inUse = new RemoteError('workspace/session-in-use', 'in use', { sessionId: sid('session') })
+    mock.remote.workspace.deleteSession.mockResolvedValueOnce(err(inUse))
+    await expect(controller.deleteSession(sid('session'))).rejects.toMatchObject({
+      name: 'WorkspaceDeletionError', rpcError: { code: 'workspace/session-in-use' },
+    })
+    mock.remote.workspace.deleteWithSessions.mockResolvedValueOnce(err(inUse))
+    await expect(controller.deleteWithSessions(wid('one'))).rejects.toMatchObject({ name: 'WorkspaceDeletionError' })
     const sessionsActive = new RemoteError('workspace/sessions-active', 'sessions are active', {
       workspaceId: wid('one'), sessions: [{ sessionId: sid('session'), activity: [{ kind: 'probe' }] }],
     })

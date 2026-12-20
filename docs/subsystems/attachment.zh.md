@@ -306,6 +306,17 @@ fileHostPath(ref: FileAttachmentRef): string | undefined
  * @returns request bytes within the hard limit, actual encoded dimensions, and a cache/upload identity covering every transform input.
  */
 readImageRequest( ref: ImageAttachmentRef, target: ImageRequestTarget, signal?: AbortSignal, ): Promise<RequestImageAttachment>
+
+/**
+ * Permanently remove stored objects, with every display name and derived
+ * copy of them. Content is shared between Sessions, so the caller first
+ * establishes that no retained Session refers to any of these ids. An id
+ * without a stored object is not an error. Backends without removal keep
+ * this default rejection.
+ * @param ids - image and file attachment ids to remove.
+ * @returns resolution once every object is gone.
+ */
+deleteAttachments(ids: readonly AttachmentId[]): Promise<void>
 ```
 
 Source: [`packages/attachment/attachment/src/index.ts`](../../packages/attachment/attachment/src/index.ts)

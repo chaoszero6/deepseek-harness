@@ -1,0 +1,6 @@
+- dialog "Delete this session permanently?":
+  - heading "Delete this session permanently?" [level=2]
+  - button "Close"
+  - paragraph: This deletes all messages, attachments, subagent sessions, and side conversations of “remember PINEAPPLE_SECRET”, and stops its running work. Forks, and attachments that other sessions still use, are kept. This cannot be undone.
+  - button "Cancel"
+  - button "Delete permanently"

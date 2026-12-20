@@ -1,5 +1,5 @@
 ---
-description: "The on-demand /compact command for interactive compositions: what it does, what you see, and how to mount it."
+description: "The /compact and /clear commands for interactive compositions: what it does, what you see, and how to mount it."
 kind: "package-reference"
 ---
 
@@ -9,7 +9,7 @@ English | [中文](README.zh.md)
 
 ## Summary
 
-`dsh-command-compact` adds a `/compact` command to chat UIs: type it and the conversation condenses on demand — the older history is replaced by one summary even before automatic pressure triggers. The command works with any condensation backend and does not consume a model turn; after it finishes you see how many history items were condensed and the estimated tokens saved. While the agent is mid-turn or condensation is already running, it tells you condensation is unavailable. Prompts you send while it runs stay queued and start after it finishes.
+`dsh-command-compact` adds a `/compact` command to chat UIs: older history is replaced by one summary on demand, even before automatic pressure triggers. The command works with any condensation backend, consumes no model turn, and reports the condensed items and estimated tokens saved. While the agent is mid-turn or condensation is already running, it tells you condensation is unavailable. Prompts you send while it runs stay queued and start after it finishes. The package also adds `/clear`, which starts over in the same conversation: the next message carries no earlier context, and the attachments of the cleared part are deleted.
 
 ## Table of Contents
 
@@ -34,6 +34,7 @@ Type `/compact` in a chat UI when the conversation has grown long and you want t
 | `/compact` | Condense one useful balanced older span even below automatic pressure, then report the replaced history-item count and estimated tokens. |
 | `/compact` with no compactable history | `No compactable history yet.` — nothing changes. |
 | `/compact <anything>` | `Usage: /compact (no arguments)` — the command takes no arguments. |
+| `/clear` | Remove all earlier conversation from what the model sees, empty the todo list and goal, and delete the attachments no other session uses. No model is called. |
 
 ### What you see
 
@@ -68,6 +69,8 @@ The shipped `dsh` base mounts it beside the default backend, and the Web client 
 
 When the command succeeds, the selected older span is replaced by one summary and the recent history is untouched; the command reports the number of condensed items and estimated tokens. Prompts you submit while condensation runs are accepted and start only after it finishes — they are not lost or reordered. The command lifecycle is recorded in the session log but never enters model history.
 
+`/clear` keeps the system prompt, plan mode, and the messages shown on screen; only the model's view and the attachments go. Earlier messages then show their attachments as missing. An attachment that another session also uses is kept, and so is every attachment when a stored session cannot be read; the result says so. To remove the messages as well, delete the session permanently.
+
 -----
 
 <a id="understand-the-implementation"></a>
@@ -95,6 +98,7 @@ Every resolved invocation records the executor-owned log-only pair `command/run`
 | File | Role |
 |---|---|
 | [`src/index.ts`](src/index.ts) | Plugin entry: `/compact` registration, argument rejection, error-code mapping, lifecycle drain |
+| [`src/clear.ts`](src/clear.ts) | `/clear`: a compaction transaction with a fixed text in place of a summary, then attachment deletion |
 
 </details>
 
@@ -130,6 +134,20 @@ The command lifecycle adds no model tokens. A successful compaction reduces late
 
 Discovery and command bookkeeping do not affect the cache. The accepted surface replacement invalidates reuse from the first shadowed history token.
 
+### Human `/clear` control
+
+#### What the model sees
+
+Every surface node after the system prompt is replaced by one user-role message: "The user cleared the earlier conversation. Nothing before this message is available; treat the next user message as the start of a new conversation."
+
+#### Token effect
+
+Later requests carry that one message in place of the cleared history. The command makes no model request.
+
+#### KV Cache effect
+
+Reuse ends after the system prompt.
+
 ## Known Limitations and Deferred Work
 
 <a id="known-limitations-and-deferred-work"></a>
@@ -138,6 +156,7 @@ Discovery and command bookkeeping do not affect the cache. The accepted surface 
 These limits define when the command is a poor fit; they are the current package constraints.
 
 - **Idle-only** — `/compact` reports that condensation is unavailable when a turn or already accepted waking prompt has right of way; the command itself is not queued.
+- **A fork or rewind to before a `/clear` lacks the deleted attachments** — the messages are in the log, the files are gone.
 - **No range or policy arguments** — the argument-free form keeps behavior stable across command adapters. Explicit ranges remain the programmatic `compactRegion()` path.
 - **Command adapters only** — surfaces without `ctx.commands` cannot invoke it and rely on automatic pressure compaction.
 

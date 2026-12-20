@@ -189,7 +189,8 @@ export interface CreateAgentFromDataOptions {
  *
  * `ctx.agents.get(id)` still returns a bare {@link Agent} — the handle is
  * exposed only to the consumer owner that created it; the structural provider
- * reaches the same teardown internally.
+ * reaches the same teardown internally. The registry uses the disposer itself
+ * only when the Session is deleted permanently (`workspace/session-deleting`).
  */
 export interface AgentHandle {
   agent: Agent
@@ -293,6 +294,8 @@ export class AgentRegistry extends Service {
 
   private turnBoundaryProjectionHandle!: ProjectionHandle<TurnBoundaryProjection>
   private store = new Map<SessionId, AgentEntry>()
+  /** Handles this registry returned, kept so a permanently deleted Session can release its Agent whoever created it. */
+  private readonly handles = new WeakMap<Agent, AgentHandle>()
   private factory: FactorySlot | undefined
   private readonly initiators = new AsyncLocalStorage<Agent | undefined>()
   private readonly initiatorRuns = new AsyncLocalStorage<InitiatorRun>()
@@ -330,7 +333,7 @@ export class AgentRegistry extends Service {
     }.bind(this), 'agents.initiatorLifecycle()')
     // Archive admission: the Workspace registry asks what still runs for a
     // Session before hiding it; a running turn answers here, for every Agent.
-    installTurnArchiveAdmission(ctx, sessionId => this.get(sessionId))
+    installTurnArchiveAdmission(ctx, sessionId => this.get(sessionId), sessionId => this.retire(sessionId))
   }
 
   protected async [Service.init](): Promise<void> {
@@ -458,7 +461,7 @@ export class AgentRegistry extends Service {
     const { target } = this.requireFactory()
     const receiver = getTraceable(ownerCtx, target)
     // oxlint-disable-next-line typescript/unbound-method -- Reflect.apply intentionally supplies the caller-traced receiver
-    return Reflect.apply(target.createAgent, receiver, [ownerCtx, options])
+    return this.retain(await Reflect.apply(target.createAgent, receiver, [ownerCtx, options]))
   }
 
   /**
@@ -473,7 +476,7 @@ export class AgentRegistry extends Service {
     const { target } = this.requireFactory()
     const receiver = getTraceable(ownerCtx, target)
     // oxlint-disable-next-line typescript/unbound-method -- Reflect.apply intentionally supplies the caller-traced receiver
-    return Reflect.apply(target.resume, receiver, [ownerCtx, options])
+    return this.retain(await Reflect.apply(target.resume, receiver, [ownerCtx, options]))
   }
 
   /**
@@ -497,7 +500,18 @@ export class AgentRegistry extends Service {
     }
     const receiver = getTraceable(ownerCtx, factory.target)
     // oxlint-disable-next-line typescript/unbound-method -- Reflect.apply intentionally supplies the caller-traced receiver
-    return Reflect.apply(factory.target.createFromData, receiver, [ownerCtx, data, options])
+    return this.retain(await Reflect.apply(factory.target.createFromData, receiver, [ownerCtx, data, options]))
+  }
+
+  private retain(handle: AgentHandle): AgentHandle {
+    this.handles.set(handle.agent, handle)
+    return handle
+  }
+
+  /** Dispose the live Agent of a Session that is being deleted, whichever consumer holds its handle. */
+  private async retire(sessionId: SessionId): Promise<void> {
+    const agent = this.get(sessionId)
+    if (agent !== undefined) await this.handles.get(agent)?.dispose()
   }
 
   /**

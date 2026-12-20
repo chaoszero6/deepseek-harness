@@ -524,6 +524,24 @@ it('stops the Host tasks of an archived Session and tells the other live involve
   expect(notices(archived)).toEqual([expect.stringContaining('change: created')])
 })
 
+it('removes every task of a permanently deleted Session, finished ones included', async () => {
+  const test = await setup()
+  const target = await agentFor(test.ctx, 'deleted')
+  test.resolve.mockResolvedValue({ agent: target })
+  const session = { kind: 'session' as const, sessionId: target.session.id }
+  const finished = await test.service.remoteCreate({
+    title: 'Finished', prompt: 'Secret',
+    timing: { kind: 'rrule', rrule: 'DTSTART:20260916T000001Z\nRRULE:FREQ=DAILY;COUNT=1' }, target: session,
+  })
+  await vi.advanceTimersByTimeAsync(1000)
+  expect(await test.service.view({ id: finished.id })).toMatchObject({ status: 'ended' })
+  await test.service.remoteCreate({ title: 'Active', prompt: 'Prompt', timing: { kind: 'rrule', rrule: daily }, target: session })
+  const kept = await test.service.remoteCreate({ title: 'Kept', prompt: 'Prompt', timing: { kind: 'rrule', rrule: daily }, target: { kind: 'new' } })
+  await test.ctx.parallel('workspace/session-deleted', { sessionId: target.session.id })
+  expect((await test.service.list({})).items.map(item => item.id)).toEqual([kept.id])
+  expect(await test.service.view({ id: finished.id })).toMatchObject({ code: 'schedule_not_found' })
+})
+
 it('commits runtime delivery through the service and exposes its receipt', async () => {
   const test = await setup()
   const target = await agentFor(test.ctx, 'delivery-target')

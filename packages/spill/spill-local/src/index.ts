@@ -10,15 +10,18 @@
  */
 
 import { Context } from '@deepseek-ai/cordis'
+import { rm } from 'node:fs/promises'
 import { resolve } from 'node:path'
 import { tmpdir } from 'node:os'
 import z from '@deepseek-ai/schemastery'
 import { type SpillLocator, SpillStore } from '@deepseek-ai/dsh-spill'
 import { brandString } from '@deepseek-ai/dsh-brand'
+// Type-only: the `workspace/session-deleted` event.
+import type {} from '@deepseek-ai/dsh-workspace'
 import type { SaveTextSpill, SpillRef } from '@deepseek-ai/dsh-spill'
 import { gatherSweepRoots, sweepSpillRoots } from './cleanup.ts'
 import type { SweepRoot, WarnFn } from './cleanup.ts'
-import { privateRoot, saveTextFile } from './store.ts'
+import { privateRoot, saveTextFile, sessionDir } from './store.ts'
 
 export { discoverDefaultRoots, sweepSpillRoots } from './cleanup.ts'
 export type { SweepOptions, SweepRoot, WarnFn } from './cleanup.ts'
@@ -100,6 +103,13 @@ export class LocalSpillStore extends SpillStore {
       }
       yield async () => { await this.cleanup }
     }.bind(this), 'spill-local cleanup sweep')
+    ctx.on('workspace/session-deleted', async ({ sessionId }) => {
+      // An earlier process may have spilled for this Session under its own default root.
+      const roots = await this.gatherRoots((message) => { this.ctx.logger.warn(message) })
+      for (const root of new Set([this.root, ...roots.map(entry => entry.path)])) {
+        await rm(sessionDir(root, sessionId), { recursive: true, force: true })
+      }
+    })
   }
 
   /**

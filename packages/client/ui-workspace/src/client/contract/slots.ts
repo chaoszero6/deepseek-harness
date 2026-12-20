@@ -395,6 +395,8 @@ export type RowToast =
   | { kind: 'workspaceSessionsActive'; count: number }
   /** Archiving a Workspace's Sessions failed for any other reason. */
   | { kind: 'workspaceSessionsArchiveFailed' }
+  /** A permanent deletion finished; `complete` is false when some data may remain on the Host. */
+  | { kind: 'permanentlyDeleted'; complete: boolean }
   | { kind: 'readingFailed' }
   | { kind: 'sessionIdCopied' }
   | { kind: 'sessionIdCopyFailed' }
@@ -487,6 +489,43 @@ export interface SessionArchiveConfirmInjected {
    */
   stopAndArchiveSession: (sessionId: SessionId) => Promise<void>
 }
+
+/** What a permanent deletion removes: one Session, or one Workspace registration with its Sessions. */
+export type PermanentDeletionTarget =
+  | { readonly kind: 'session'; readonly sessionId: SessionId }
+  | { readonly kind: 'workspace'; readonly workspaceId: WorkspaceId }
+
+/** A permanent deletion that waits for confirmation. */
+export interface PermanentDeletionRequest {
+  readonly target: PermanentDeletionTarget
+  /** The row's display title, named in the dialog. */
+  readonly displayTitle: string
+}
+
+/** Delete action share: the row only raises the request; the dialog entry answers it. */
+export interface DeleteSessionInjected {
+  /** Ask for the permanent deletion dialog. */
+  requestSessionDeletion: (sessionId: SessionId, displayTitle: string) => void
+}
+
+/** Permanent deletion dialog share: the pending request, its settlement, and the deletion itself. */
+export interface PermanentDeletionDialogInjected {
+  hooks: {
+    /** The deletion asked for, until the dialog confirms or cancels it. */
+    deletionRequest: HostObservable<PermanentDeletionRequest | null>
+  }
+  /** Confirm or cancel the pending request. */
+  settleDeletion: () => void
+  /** Delete the target and raise the outcome notice; rejects with a localized message. */
+  deletePermanently: (target: PermanentDeletionTarget) => Promise<void>
+}
+
+/** Props of the permanent deletion dialog entry in `shell.overlay`. */
+export type PermanentDeletionDialogProps =
+  PropsRuntime<'shell.overlay'>
+  & PropsLocale<'workspace'>
+  & Omit<PermanentDeletionDialogInjected, 'hooks'>
+  & PropsHooks<PermanentDeletionDialogInjected['hooks']>
 
 /** Fork action share. */
 export interface ForkSessionInjected {

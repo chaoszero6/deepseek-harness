@@ -58,6 +58,30 @@ describe('local attachment service', () => {
       .toThrow(expect.objectContaining({ code: 'INVALID_ATTACHMENT_REF' }))
   })
 
+  it('deletes stored files and images with their derived request copies, and validates ids', async () => {
+    const home = await mkdtemp(join(tmpdir(), 'dsh-attachment-delete-'))
+    try {
+      const service = new LocalAttachmentStore(new Context(), { dshHome: home })
+      const [gone, kept] = [
+        await service.saveFile({ data: Buffer.from('gone'), name: 'gone.txt' }),
+        await service.saveFile({ data: Buffer.from('kept'), name: 'kept.txt' }),
+      ]
+      const image = await service.saveImage({
+        data: await sharp({ create: { width: 2, height: 2, channels: 3, background: '#fff' } }).png().toBuffer(), mediaType: 'image/png',
+      })
+      await service.deleteAttachments([])
+      await service.deleteAttachments([gone.attachmentId, image.attachmentId])
+      expect(existsSync(service.fileHostPath(gone))).toBe(false)
+      expect(existsSync(service.imageHostPath(image))).toBe(false)
+      expect(existsSync(service.fileHostPath(kept))).toBe(true)
+      await service.deleteAttachments([gone.attachmentId])
+      await expect(service.deleteAttachments([brandString<AttachmentId>('../../etc')]))
+        .rejects.toMatchObject({ code: 'INVALID_ATTACHMENT_REF' })
+    } finally {
+      await rm(home, { recursive: true, force: true })
+    }
+  })
+
   it('resolves and validates the instance image-compression concurrency', () => {
     expect(new LocalAttachmentStore(new Context(), { imageCompressionConcurrency: 1 }).imageCompressionConcurrency).toBe(1)
     for (const imageCompressionConcurrency of [0, 1.5, 9]) {

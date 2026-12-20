@@ -21,6 +21,7 @@ import {
   SessionAlreadyOwnedError,
   SessionFormatUnsupportedError,
   SessionHandleClosedError,
+  SessionDeletionUnsupportedError,
   SessionPersistenceNotFoundError,
   SessionReadOnlyError,
 } from '../src/index.ts'
@@ -244,6 +245,26 @@ export function runPersistenceContract(name: string, make: () => Promise<Contrac
       try {
         await expect(persistence.open(brandString<SessionId>('absent'), 'read')).rejects.toBeInstanceOf(SessionPersistenceNotFoundError)
         await expect(persistence.open(brandString<SessionId>('absent'), 'write')).rejects.toBeInstanceOf(SessionPersistenceNotFoundError)
+      } finally {
+        await dispose()
+      }
+    })
+
+    it('deletes a stored session, or rejects without a change when the backend cannot delete', async () => {
+      const { persistence, dispose } = await make()
+      try {
+        const m = meta('deletable')
+        const handle = await persistence.create(m)
+        await handle.append(oneTurnLog())
+        await handle.close()
+        if (persistence.supportsDeletion) {
+          await persistence.delete(m.id)
+          expect(await persistence.stat(m.id)).toBeUndefined()
+          await expect(persistence.delete(m.id)).rejects.toBeInstanceOf(SessionPersistenceNotFoundError)
+        } else {
+          await expect(persistence.delete(m.id)).rejects.toBeInstanceOf(SessionDeletionUnsupportedError)
+          expect(await persistence.stat(m.id)).toBeDefined()
+        }
       } finally {
         await dispose()
       }

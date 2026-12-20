@@ -14,7 +14,7 @@ import {
   sessionFormatCatalog,
 } from '@deepseek-ai/dsh-session-format-catalog'
 import { readdirSync, type Dirent } from 'node:fs'
-import { open, mkdir, readdir, realpath, link, rm, stat, truncate } from 'node:fs/promises'
+import { open, mkdir, readdir, realpath, link, rm, rmdir, stat, truncate } from 'node:fs/promises'
 import { dirname, join, resolve } from 'node:path'
 import { performance } from 'node:perf_hooks'
 import { scheduler } from 'node:timers/promises'
@@ -34,7 +34,7 @@ import {
   type SessionPersistenceRevision as PersistenceRevision,
 } from '@deepseek-ai/dsh-session-persistence'
 import { JsonlBackendTracker, JsonlSessionHandle, type StorageHandleState } from './storage.ts'
-import { SessionWriteLease } from './lease.ts'
+import { LEASE_FILENAME, SessionWriteLease } from './lease.ts'
 import { brandString } from '@deepseek-ai/dsh-brand'
 import { HarnessError } from '@deepseek-ai/dsh-llm'
 import { SESSION_FORMAT_VERSION, SessionLogOffset } from '@deepseek-ai/dsh-session'
@@ -364,6 +364,8 @@ export class JsonlSessionPersistence extends SessionPersistence {
    * for an id invalidates its entry; a foreign write misses through the
    * revision guard.
    */
+  override readonly supportsDeletion = true
+
   private readonly coldLogMemo = new Map<SessionId, StoredLog>()
   /**
    * Generation headers observed by the latest complete listing, keyed by
@@ -1107,6 +1109,45 @@ export class JsonlSessionPersistence extends SessionPersistence {
    */
   releaseHandle(handle: JsonlSessionHandle, materialized: boolean): void {
     this.tracker.release(handle, materialized)
+  }
+
+  /**
+   * Permanently remove one Session directory: every log generation, then its
+   * lock file. The logs are removed under the Session's write lock, so no
+   * writer in this or another process can append while they go. The project
+   * directory is removed too when this was its last Session.
+   * @param id - the stored session to remove.
+   */
+  override async delete(id: SessionId): Promise<void> {
+    await this.ensureRootEncoding()
+    await this.tracker.closeCompletion(id)
+    this.tracker.claimWrite(id)
+    let dir: string
+    try {
+      const resolved = await this.findLog(id)
+      if (resolved === undefined) throw new SessionPersistenceNotFoundError(id)
+      dir = dirname(resolved.currentPath)
+      const lease = await this.acquireLease(id, undefined, dir)
+      try {
+        for (const name of await readdir(dir)) {
+          if (name !== LEASE_FILENAME) await rm(join(dir, name), { recursive: true, force: true })
+        }
+      } finally {
+        await lease.release()
+      }
+      await rm(dir, { recursive: true, force: true })
+    } finally {
+      this.coldLogMemo.delete(id)
+      this.migrationPreparations.delete(id)
+      this.tracker.releaseClaim(id)
+    }
+    const project = dirname(dir)
+    await this.syncDirPosix(project)
+    try {
+      await rmdir(project)
+    } catch (_error: unknown) {
+      // The project still holds other Sessions, or another process is adding one.
+    }
   }
 
   /**

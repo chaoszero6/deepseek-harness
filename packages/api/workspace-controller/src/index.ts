@@ -18,7 +18,9 @@ import type {
   WorkspaceCreateRequest,
   WorkspaceCreateValue,
   WorkspaceDeleteRequest,
+  WorkspaceDeleteSessionRequest,
   WorkspaceDeleteValue,
+  WorkspaceDeleteWithSessionsRequest,
   WorkspaceFollowFrame,
   WorkspaceId,
   WorkspaceInsertBeforeRequest,
@@ -27,6 +29,7 @@ import type {
   WorkspacePinSessionRequest,
   WorkspacePinValue,
   WorkspaceRenameRequest,
+  WorkspaceSessionDeletionValue,
   WorkspaceUnarchiveSessionRequest,
   WorkspaceUnpinSessionRequest,
   WorkspaceValue,
@@ -131,6 +134,26 @@ export class WorkspaceController extends TypertRemoteService {
   @Remote('delete')
   delete(request: WorkspaceDeleteRequest): Promise<WorkspaceDeleteValue> {
     return this.commands.delete(request)
+  }
+
+  /**
+   * Permanently delete one Session, its subagents, side conversations, and unshared attachments.
+   * @param request - Session identity to delete.
+   * @returns what was removed and whether anything may remain.
+   */
+  @Remote('deleteSession')
+  deleteSession(request: WorkspaceDeleteSessionRequest): Promise<WorkspaceSessionDeletionValue> {
+    return this.commands.deleteSession(request)
+  }
+
+  /**
+   * Permanently delete one Workspace registration and every Session in it, keeping the directory.
+   * @param request - Workspace identity to delete.
+   * @returns what was removed and whether anything may remain.
+   */
+  @Remote('deleteWithSessions')
+  deleteWithSessions(request: WorkspaceDeleteWithSessionsRequest): Promise<WorkspaceSessionDeletionValue> {
+    return this.commands.deleteWithSessions(request)
   }
 
   /**

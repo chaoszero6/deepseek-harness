@@ -1,0 +1,6 @@
+- dialog "Delete this workspace and its sessions permanently?":
+  - heading "Delete this workspace and its sessions permanently?" [level=2]
+  - button "Close"
+  - paragraph: This deletes “workspace” with all its sessions, including archived ones, and their messages and attachments, and stops running work. Attachments that sessions in other workspaces still use are kept. The project folder on disk is not changed. This cannot be undone.
+  - button "Cancel"
+  - button "Delete permanently"

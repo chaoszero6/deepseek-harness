@@ -528,6 +528,12 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         parameters: [{ name: 'ref', description: 'durable provider-independent normalized attachment reference.' }, { name: 'target', description: 'route-chosen maximum dimensions, hard byte limit, and preferred byte target.' }, { name: 'signal', description: 'optional cancellation.' }],
         returns: 'request bytes within the hard limit, actual encoded dimensions, and a cache/upload identity covering every transform input.',
       },
+      {
+        signature: 'deleteAttachments(ids: readonly AttachmentId[]): Promise<void>',
+        description: 'Permanently remove stored objects, with every display name and derived copy of them. Content is shared between Sessions, so the caller first establishes that no retained Session refers to any of these ids. An id without a stored object is not an error. Backends without removal keep this default rejection.',
+        parameters: [{ name: 'ids', description: 'image and file attachment ids to remove.' }],
+        returns: 'resolution once every object is gone.',
+      },
     ],
   },
   {
@@ -4590,6 +4596,11 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         parameters: [],
       },
       {
+        signature: 'readonly supportsDeletion: boolean = false',
+        description: 'Whether delete removes Sessions; callers check it before they remove related data.',
+        parameters: [],
+      },
+      {
         signature: 'abstract create(header: SessionHeader, options?: SessionPersistenceCreateOptions): Promise<SessionHandle>',
         description: 'Create a new stored session and take its write ownership. With `parentSource`, store the complete fork history before resolving: the parent\'s first `endSeq` stored events, shared or copied, then the continuation. A failed creation releases acquired write ownership; a failure before commit stores no child, while already committed history remains stored.',
         parameters: [{ name: 'header', description: 'the immutable header (id, version, cwd, lineage) to store.' }, { name: 'options', description: 'cancellation, inherited-prefix count, and optional fork source.' }],
@@ -4621,6 +4632,13 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         description: 'List every stored session visible to this process, in no promised order.',
         parameters: [{ name: 'options', description: 'optional cancellation.' }],
         returns: 'one snapshot per stored session.',
+      },
+      {
+        signature: 'delete(id: SessionId): Promise<void>',
+        description: 'Permanently remove one stored session and every artifact that holds its events, including retained older format generations. The caller first releases the session\'s write handle. Forks are separate sessions and keep their own events. Backends without deletion keep this default rejection, which changes nothing.',
+        parameters: [{ name: 'id', description: 'the stored session to remove.' }],
+        returns: 'resolution once the session is absent from `stat` and `list`.',
+        throws: ['{SessionDeletionUnsupportedError} when the backend cannot delete.', '{SessionPersistenceNotFoundError} when the session does not exist.', '{SessionAlreadyOwnedError} while a write handle owns the session.'],
       },
     ],
   },
@@ -6384,6 +6402,18 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         returns: 'deletion confirmation.',
       },
       {
+        signature: '@Remote(\'deleteSession\') deleteSession(request: WorkspaceDeleteSessionRequest): Promise<WorkspaceSessionDeletionValue>',
+        description: 'Permanently delete one Session, its subagents, side conversations, and unshared attachments.',
+        parameters: [{ name: 'request', description: 'Session identity to delete.' }],
+        returns: 'what was removed and whether anything may remain.',
+      },
+      {
+        signature: '@Remote(\'deleteWithSessions\') deleteWithSessions(request: WorkspaceDeleteWithSessionsRequest): Promise<WorkspaceSessionDeletionValue>',
+        description: 'Permanently delete one Workspace registration and every Session in it, keeping the directory.',
+        parameters: [{ name: 'request', description: 'Workspace identity to delete.' }],
+        returns: 'what was removed and whether anything may remain.',
+      },
+      {
         signature: '@Remote(\'insertBefore\') insertBefore(request: WorkspaceInsertBeforeRequest): Promise<WorkspaceOrderValue>',
         description: 'Move one Workspace within the registry display order.',
         parameters: [{ name: 'request', description: 'moved Workspace and optional anchor.' }],
@@ -6542,6 +6572,20 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         description: 'Unarchive one session durably by dropping it from the registry-global archive set; the accounting slot was never touched, so the session returns to its recorded position. Unarchiving runs no session-existence check because removing an id cannot introduce an unknown one, so an entry whose session is gone still resolves. An id that is not archived resolves without writing.',
         parameters: [{ name: 'sessionId', description: 'The session to unarchive.' }],
         returns: 'resolution after durability.',
+      },
+      {
+        signature: 'deleteSessions(sessionIds: readonly SessionId[]): Promise<SessionDeletion>',
+        description: 'Permanently delete Sessions with their subagents, their side conversations, and every attachment no other Session uses. Running work is stopped first. Forks and rewinds are separate conversations and stay. The call archives the Sessions before it removes anything, so a deletion that fails part-way leaves hidden Sessions and can be repeated.',
+        parameters: [{ name: 'sessionIds', description: 'The Sessions to delete.' }],
+        returns: 'what was removed and whether anything may remain.',
+        throws: ['{WorkspaceUnknownSessionError} before any change when a Session does not exist.', '{SessionDeletionUnsupportedError} before any change when the Session storage cannot delete.', '{WorkspaceSessionInUseError} when a Session could not be released; its data stays stored.'],
+      },
+      {
+        signature: 'deleteWithSessions(id: WorkspaceId): Promise<SessionDeletion | undefined>',
+        description: 'Permanently delete every Session of one Workspace, archived ones included, as deleteSessions does, then the Workspace registration. The Workspace directory and the files in it are never changed.',
+        parameters: [{ name: 'id', description: 'Workspace to delete.' }],
+        returns: 'what was removed, or `undefined` when no Workspace has that id.',
+        throws: ['{WorkspaceSessionInUseError} when a Session could not be released; the Workspace stays registered.'],
       },
       {
         signature: 'pinSession(sessionId: SessionId): Promise<void>',
@@ -7455,6 +7499,22 @@ export const EVENT_API: readonly EventApiEntry[] = [
     summary: 'Admit optional follow-up work after durable archival and any stop requests.',
     description: 'Admit optional follow-up work after durable archival and any stop requests. Dispatched inside the registry\'s write queue: a listener registers its work and returns, and runs the work and any unbounded I/O afterwards. Listener failures are logged without undoing archival. Listeners own and drain their background work.',
     parameters: [{ name: 'request', description: 'newly archived Session; repeated archive requests do not dispatch.' }],
+  },
+  {
+    name: 'workspace/session-deleted',
+    mode: 'parallel',
+    signature: '\'workspace/session-deleted\'(request: SessionActivityRequest): Promise<void> | void',
+    summary: 'Remove everything a plugin stores under the id of a Session that no longer exists.',
+    description: 'Remove everything a plugin stores under the id of a Session that no longer exists. Dispatched after the Session\'s log is gone; a listener must also refuse later writes for that id. The registry awaits every listener inside its write queue. A rejection is logged and reported as an incomplete deletion.',
+    parameters: [{ name: 'request', description: 'the deleted Session.' }],
+  },
+  {
+    name: 'workspace/session-deleting',
+    mode: 'parallel',
+    signature: '\'workspace/session-deleting\'(request: SessionActivityRequest): Promise<void> | void',
+    summary: 'Release every process-local hold on a Session that is about to be deleted permanently: stop its Agent and close its log.',
+    description: 'Release every process-local hold on a Session that is about to be deleted permanently: stop its Agent and close its log. Dispatched after `workspace/session-stop`, inside the registry\'s write queue, so a listener must not call a registry mutation. The registry awaits every listener; a rejection cancels the deletion before any stored data is removed.',
+    parameters: [{ name: 'request', description: 'the Session being deleted.' }],
   },
   {
     name: 'workspace/session-stop',
@@ -12133,6 +12193,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export interface SessionDataWriteOptions {\n    readonly mode: \'write\';\n    readonly signal?: AbortSignal;\n}',
   },
   {
+    name: 'SessionDeletion',
+    declaration: 'export interface SessionDeletion {\n    readonly deletedSessionIds: readonly SessionId[];\n    readonly deletedAttachments: number;\n    readonly sharedAttachments: number;\n    readonly complete: boolean;\n}',
+  },
+  {
     name: 'SessionEndInput',
     declaration: 'export interface SessionEndInput {\n    reason: \'clear\' | \'logout\' | \'prompt_input_exit\' | \'resume\' | \'other\';\n    sessionId: string;\n}',
   },
@@ -14269,8 +14333,16 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export interface WorkspaceDeleteRequest {\n    readonly workspaceId: WorkspaceId;\n}',
   },
   {
+    name: 'WorkspaceDeleteSessionRequest',
+    declaration: 'export interface WorkspaceDeleteSessionRequest {\n    readonly sessionId: SessionId;\n}',
+  },
+  {
     name: 'WorkspaceDeleteValue',
     declaration: 'export interface WorkspaceDeleteValue {\n    readonly deleted: true;\n}',
+  },
+  {
+    name: 'WorkspaceDeleteWithSessionsRequest',
+    declaration: 'export interface WorkspaceDeleteWithSessionsRequest {\n    readonly workspaceId: WorkspaceId;\n}',
   },
   {
     name: 'WorkspaceDiffHunk',
@@ -14359,6 +14431,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'WorkspaceRenameRequest',
     declaration: 'export interface WorkspaceRenameRequest {\n    readonly workspaceId: WorkspaceId;\n    readonly title: string;\n}',
+  },
+  {
+    name: 'WorkspaceSessionDeletionValue',
+    declaration: 'export interface WorkspaceSessionDeletionValue {\n    readonly deletedSessionIds: readonly SessionId[];\n    readonly deletedAttachments: number;\n    readonly sharedAttachments: number;\n    readonly complete: boolean;\n}',
   },
   {
     name: 'WorkspaceUnarchiveSessionRequest',

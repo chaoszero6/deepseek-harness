@@ -13,7 +13,7 @@ import type { WorkspaceNavigationConfig } from '../types.ts'
 import type { RemoteHostFacts } from '@deepseek-ai/dsh-api-remotes/client'
 import type { ISessions, SessionForkError } from '@deepseek-ai/dsh-api-session-controller/client'
 import type {
-  IWorkspaces, SessionActivity, WorkspaceArchiveError, WorkspaceId, WorkspaceSnapshot,
+  IWorkspaces, SessionActivity, WorkspaceArchiveError, WorkspaceDeletionError, WorkspaceId, WorkspaceSnapshot,
 } from '@deepseek-ai/dsh-api-workspace-controller/client'
 import type { RemoteEndpoint } from '@deepseek-ai/dsh-api-remote-access/client'
 import { createSnapshotStore } from '@deepseek-ai/dsh-client-store'
@@ -33,7 +33,9 @@ import type {} from '@deepseek-ai/dsh-client-ui-session/client'
 // Type-only: pulls the useSessionStatus root standard-hook merge.
 import type {} from '@deepseek-ai/dsh-client-ui-session-status/client'
 import {
-  type ArchiveSessionInjected, type DirectoryFlowSlotName, type ForkSessionInjected, menuOpenStateFactory, type PinSessionInjected,
+  type ArchiveSessionInjected, type DeleteSessionInjected, type DirectoryFlowSlotName,
+  type ForkSessionInjected, menuOpenStateFactory, type PinSessionInjected,
+  type PermanentDeletionDialogInjected, type PermanentDeletionRequest,
   type SessionArchiveConfirmInjected, type SessionArchiveConfirmRequest,
   type RenameSessionInjected, type RowToast, type RowToastInjected, type RowToastState, type SessionRenameDialogInjected,
   type WorkspaceActionRequest, type SessionIdInjected, type WorkspaceBrowserInjected, type WorkspacePickerInjected,
@@ -45,6 +47,7 @@ import { WorkspaceBrowser } from './rows/WorkspaceBrowser.tsx'
 import { ArchiveSessionRowButton, SessionArchiveConfirmDialog } from './session-actions/ArchiveSession.tsx'
 import { derive } from './session-actions/derived.ts'
 import { registerSessionMenus } from './session-actions/context-menus.tsx'
+import { PermanentDeletionDialog } from './session-actions/PermanentDeletion.tsx'
 import { PinSessionRowButton } from './session-actions/PinSession.tsx'
 import { SessionRenameDialog } from './session-actions/RenameSession.tsx'
 import { RowActionToast } from './session-actions/RowActionToast.tsx'
@@ -322,6 +325,25 @@ export function apply(ctx: Context, config: SyncedConfig<WorkspaceNavigationConf
     hooks: { toast: rowToast },
     dismissToast: () => { rowToast.set(null) },
   })
+  const deletionRequest = createSnapshotStore<PermanentDeletionRequest | null>(null)
+  const requestSessionDeletion: DeleteSessionInjected['requestSessionDeletion'] = (sessionId, displayTitle) => {
+    deletionRequest.set({ target: { kind: 'session', sessionId }, displayTitle })
+  }
+  const deletionInjected = (): PermanentDeletionDialogInjected => ({
+    hooks: { deletionRequest },
+    settleDeletion: () => { deletionRequest.set(null) },
+    deletePermanently: async (target) => {
+      let complete: boolean
+      try {
+        ({ complete } = await uiWorkspace.deletePermanently(target))
+      } catch (error: unknown) {
+        const key = deletionRefusal(error)
+        if (key === undefined) throw error
+        throw /* plain-error: the dialog shows this localized message. */ new Error(ctx.locale.bind(NS)(key), { cause: error })
+      }
+      notify({ kind: 'permanentlyDeleted', complete })
+    },
+  })
   const workspaceActionRequest = createSnapshotStore<WorkspaceActionRequest | null>(null)
   const requestWorkspaceAction = (workspaceId: WorkspaceId, displayTitle: string, action: 'rename' | 'delete'): void => {
     const workspace = workspaces.list.getSnapshot().items.find(row => row.workspaceId === workspaceId)
@@ -348,6 +370,13 @@ export function apply(ctx: Context, config: SyncedConfig<WorkspaceNavigationConf
       ? [{ id: 'delete', label: ctx.locale.bind(NS)('delete.workspace'), icon: { key: 'workspace.delete' }, danger: true, separatorBefore: true,
         run: () => { requestWorkspaceAction(workspaceId, displayTitle, 'delete') } }] : [],
   }), 'workspace: delete menu action')
+  ctx.effect(() => ctx.contextMenus.register({
+    id: 'workspace.deleteWithSessions', target: 'workspace', order: 310,
+    resolve: ({ workspaceId, displayTitle }) =>
+      ctx.remoteAccess.source('workspace', workspaceId, 'workspace/deleteWithSessions').getSnapshot()
+        ? [{ id: 'deleteWithSessions', label: ctx.locale.bind(NS)('menu.deleteWorkspaceSessions'), icon: { key: 'workspace.delete' }, danger: true,
+          run: () => { deletionRequest.set({ target: { kind: 'workspace', workspaceId }, displayTitle }) } }] : [],
+  }), 'workspace: permanent delete menu action')
   // Archives every unarchived Session of the Workspace regardless of the current
   // list filter; a Host refusal for running work archives none of them.
   const archiveAllSessions = (workspaceId: WorkspaceId): void => {
@@ -434,7 +463,7 @@ export function apply(ctx: Context, config: SyncedConfig<WorkspaceNavigationConf
   }, SessionMenu))
   registerSessionMenus(ctx, {
     ...pinInjected(), ...archiveInjected(), ...renameInjected(), ...forkInjected(), ...sessionIdInjected(),
-    markSession,
+    markSession, requestSessionDeletion,
   })
   ctx.slots.inject('sidebar.workspaces.session.row.action', function* () {
     yield ctx.slots.register({ name: 'sidebar.workspaces.session.row.action', id: 'archive', order: 100, locale: NS, inject: archiveInjected }, ArchiveSessionRowButton)
@@ -449,6 +478,9 @@ export function apply(ctx: Context, config: SyncedConfig<WorkspaceNavigationConf
     yield ctx.slots.register({
       name: 'shell.overlay', id: 'workspace.session-archive', locale: NS, inject: archiveConfirmInjected,
     }, SessionArchiveConfirmDialog)
+    yield ctx.slots.register({
+      name: 'shell.overlay', id: 'workspace.permanent-deletion', locale: NS, inject: deletionInjected,
+    }, PermanentDeletionDialog)
     yield ctx.slots.register({
       name: 'shell.overlay', id: 'workspace.row-toast', inject: rowToastInjected,
       children: { 'workspace.toast': { kind: 'keyed', scope: 'root' } },
@@ -472,6 +504,16 @@ export function apply(ctx: Context, config: SyncedConfig<WorkspaceNavigationConf
     inject: pickerInjected(factoryFlowSource),
     locale: NS,
   }, WorkspacePickerFactory)
+}
+
+/** Copy for an expected deletion refusal, or nothing for any other failure; identity goes by name, as below. */
+function deletionRefusal(reason: unknown): 'purge.inUse' | 'purge.unsupported' | undefined {
+  if (!(reason instanceof Error) || reason.name !== 'WorkspaceDeletionError') return undefined
+  switch ((reason as WorkspaceDeletionError).rpcError.code) {
+    case 'workspace/session-in-use': return 'purge.inUse'
+    case 'workspace/session-deletion-unsupported': return 'purge.unsupported'
+    default: return undefined
+  }
 }
 
 /**

@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
 import Loader from '@deepseek-ai/cordis-plugin-loader'
 import type { Agent } from '@deepseek-ai/dsh-agent'
+import SessionStore from '@deepseek-ai/dsh-session-store'
 import CommandRuntime, { type CommandResult } from '@deepseek-ai/dsh-commands'
 import { brandString } from '@deepseek-ai/dsh-brand'
 import type { CompactionId } from '@deepseek-ai/dsh-compaction/types'
@@ -94,6 +95,7 @@ interface Harness {
 
 async function harness(): Promise<Harness> {
   const ctx = new Context()
+  await ctx.plugin(SessionStore)
   await ctx.plugin(MemorySessionDataService)
   await ctx.plugin(CommandRuntime)
   const compact = new StubCompactionEngine(ctx)
@@ -160,7 +162,7 @@ describe('@deepseek-ai/dsh-command-compact registration', () => {
   it('registers one argument-free command with Loader-safe exports and disposes it', async () => {
     const test = await harness()
     expect(commandCompact.name).toBe('command-compact')
-    expect(commandCompact.inject).toEqual(['commands', 'compaction'])
+    expect(commandCompact.inject).toEqual(['commands', 'compaction', 'sessions'])
     expect('default' in commandCompact).toBe(false)
     const loader = Object.create(Loader.prototype) as Loader
     expect(loader.unwrapExports(commandCompact)).toBe(commandCompact)

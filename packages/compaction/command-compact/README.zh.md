@@ -1,5 +1,5 @@
 ---
-description: "面向交互式组合的按需 /compact 命令：它做什么、你会看到什么，以及如何挂载。"
+description: "面向交互式组合的 /compact 与 /clear 命令：它做什么、你会看到什么，以及如何挂载。"
 kind: "package-reference"
 ---
 
@@ -9,7 +9,7 @@ kind: "package-reference"
 
 ## 概述
 
-`dsh-command-compact` 为聊天 UI 添加 `/compact` 命令：输入它，对话就会按需压缩（compaction）——即使尚未触发自动压力，较早历史也会被替换为一条摘要。该命令适用于任何压缩后端，且不消耗模型轮次；完成后你会看到压缩了多少历史项以及估算节省的 token 数。当 agent（智能体）正在执行轮次或压缩已在运行时，它会告诉你压缩暂不可用。运行期间你发送的提示词会保持排队，并在压缩结束后才开始。
+`dsh-command-compact` 为聊天 UI 添加 `/compact` 命令：输入它，对话就会按需压缩（compaction）——即使尚未触发自动压力，较早历史也会被替换为一条摘要。该命令适用于任何压缩后端，且不消耗模型轮次；完成后你会看到压缩了多少历史项以及估算节省的 token 数。当 agent（智能体）正在执行轮次或压缩已在运行时，它会告诉你压缩暂不可用。运行期间你发送的提示词会保持排队，并在压缩结束后才开始。本包还添加 `/clear`，用于在同一对话中重新开始：下一条消息不再携带先前的上下文，被清除部分的附件也会被删除。
 
 ## 目录
 
@@ -34,6 +34,7 @@ kind: "package-reference"
 | `/compact` | 即使未达到自动压力，也压缩一段有效、平衡的较早范围，然后报告被替换的历史项数量与估算 token 数。 |
 | `/compact`，但没有可压缩历史 | `No compactable history yet.`——不会有任何改变。 |
 | `/compact <anything>` | `Usage: /compact (no arguments)`——该命令不接受参数。 |
+| `/clear` | 从模型可见内容中移除全部先前对话，清空待办列表与目标，并删除没有其他会话使用的附件。不调用模型。 |
 
 ### 你会看到什么
 
@@ -68,6 +69,8 @@ kind: "package-reference"
 
 命令成功时，所选较早范围会被替换为一条摘要，近期历史不受影响；命令会报告压缩的项目数与估算 token 数。压缩运行期间你提交的提示词会被接受，并只在压缩结束后才开始——不会被丢失或重排。命令生命周期记录在会话日志中，但绝不进入模型历史。
 
+`/clear` 保留系统提示词、计划模式和屏幕上显示的消息；只移除模型可见内容与附件。此后先前消息中的附件会显示为缺失。其他会话也在使用的附件会保留；若某个已存储会话无法读取，则所有附件都会保留，结果会说明这一点。若要同时移除消息，请永久删除该会话。
+
 -----
 
 <a id="understand-the-implementation"></a>
@@ -95,6 +98,7 @@ kind: "package-reference"
 | 文件 | 职责 |
 |---|---|
 | [`src/index.ts`](src/index.ts) | 插件入口：`/compact` 注册、参数拒绝、错误码映射、生命周期排空 |
+| [`src/clear.ts`](src/clear.ts) | `/clear`：以固定文本代替摘要的压缩事务，随后删除附件 |
 
 </details>
 
@@ -130,6 +134,20 @@ kind: "package-reference"
 
 命令发现与簿记不会影响缓存。已获接纳的 surface 替换会从第一个被遮蔽的历史 token 起使复用失效。
 
+### 用户 `/clear` 控制
+
+#### 模型看到的内容
+
+系统提示词之后的每个 surface 节点都会被一条 user 角色消息替换："The user cleared the earlier conversation. Nothing before this message is available; treat the next user message as the start of a new conversation."
+
+#### Token 影响
+
+后续请求以这一条消息代替被清除的历史。该命令不发出模型请求。
+
+#### KV Cache 影响
+
+复用在系统提示词之后终止。
+
 ## 已知限制与延期工作
 
 <a id="known-limitations-and-deferred-work"></a>
@@ -138,6 +156,7 @@ kind: "package-reference"
 这些限制说明该命令何时不合适；它们是当前包约束。
 
 - **仅限空闲状态**——当轮次或已获接纳的唤醒提示词拥有优先权时，`/compact` 会报告压缩暂不可用；命令本身不会排队。
+- **fork 或 rewind 到 `/clear` 之前时缺少已删除的附件**——消息仍在日志中，文件已不存在。
 - **不接受范围或策略参数**——无参数形式使各命令适配器的行为保持稳定。显式范围仍由编程接口 `compactRegion()` 处理。
 - **仅限命令适配器**——没有 `ctx.commands` 的接口无法调用该命令，只能依赖自动压力压缩。
 

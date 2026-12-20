@@ -2,6 +2,7 @@
 
 import { createHash } from 'node:crypto'
 import { createReadStream } from 'node:fs'
+import { rm } from 'node:fs/promises'
 import { join } from 'node:path'
 import { AttachmentError } from '@deepseek-ai/dsh-attachment'
 import type { AttachmentId } from '@deepseek-ai/dsh-attachment/types'
@@ -179,5 +180,22 @@ export async function* readFileStreamVerbatim(
   signal?.throwIfAborted()
   if (bytes !== ref.bytes || hash.digest('hex') !== sha256) {
     throw new AttachmentError('Stored file attachment failed integrity verification.', 'ATTACHMENT_CORRUPT')
+  }
+}
+
+/**
+ * Remove every stored object for one digest: the normalized image, the
+ * verbatim file, and the file's display-name links.
+ * @param root - absolute `DSH_HOME/attachments/v1` root.
+ * @param id - image or file attachment id; absent objects are ignored.
+ * @returns resolution once no object for the digest remains.
+ * @throws an AttachmentError when the id is not a digest, before any removal.
+ */
+export async function deleteStoredObject(root: string, id: AttachmentId): Promise<void> {
+  const sha256 = FILE_ID_PATTERN.exec(String(id))?.[1]
+  if (sha256 === undefined) throw new AttachmentError('Attachment reference is invalid.', 'INVALID_ATTACHMENT_REF')
+  const shard = sha256.slice(0, 2)
+  for (const kind of ['objects', 'files', 'file-objects']) {
+    await rm(join(root, kind, shard, sha256), { recursive: true, force: true })
   }
 }

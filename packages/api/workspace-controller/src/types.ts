@@ -56,6 +56,10 @@ declare module '@deepseek-ai/dsh-typert-protocol' {
         readonly activity: readonly SessionActivity[]
       }[]
     }
+    /** The Session could not be released, so its log and attachments stay stored; the deletion can be repeated. */
+    'workspace/session-in-use': { readonly sessionId: SessionId }
+    /** The mounted Session storage cannot delete a Session. */
+    'workspace/session-deletion-unsupported': { readonly sessionId: SessionId }
     /** The Session or its anchor is not in the Workspace's manual order. */
     'workspace/move-invalid': {
       readonly workspaceId: WorkspaceId
@@ -103,6 +107,28 @@ export interface WorkspaceDeleteRequest {
 /** Receipt after one Workspace registration is deleted. */
 export interface WorkspaceDeleteValue {
   readonly deleted: true
+}
+
+/** Session requested for permanent deletion. */
+export interface WorkspaceDeleteSessionRequest {
+  readonly sessionId: SessionId
+}
+
+/** Workspace requested for permanent deletion together with its Sessions. */
+export interface WorkspaceDeleteWithSessionsRequest {
+  readonly workspaceId: WorkspaceId
+}
+
+/** Outcome of a permanent deletion. */
+export interface WorkspaceSessionDeletionValue {
+  /** Every removed Session, including subagents and side conversations. */
+  readonly deletedSessionIds: readonly SessionId[]
+  /** Number of attachments removed from storage. */
+  readonly deletedAttachments: number
+  /** Number of attachments kept because another Session uses them. */
+  readonly sharedAttachments: number
+  /** False when some data of the removed Sessions may remain; the Host log names it. */
+  readonly complete: boolean
 }
 
 /** DOM-insertBefore-like Workspace order mutation. */

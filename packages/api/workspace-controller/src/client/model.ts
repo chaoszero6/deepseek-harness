@@ -12,7 +12,9 @@ import type {
   WorkspaceBaseline,
   WorkspaceCreateRequest,
   WorkspaceCreateValue,
+  WorkspaceDeleteSessionRequest,
   WorkspaceDeleteValue,
+  WorkspaceSessionDeletionValue,
   WorkspaceInsertSessionBeforeRequest,
   WorkspaceOrderValue,
   WorkspacePinSessionRequest,
@@ -133,6 +135,28 @@ export class ClientWorkspaceModel implements WorkspaceFollowSink {
    */
   async delete(workspaceId: WorkspaceId): Promise<RemoteResult<WorkspaceDeleteValue>> {
     const result = await this.remote.delete({ workspaceId })
+    if (result.ok) this.remove(workspaceId, true)
+    return result
+  }
+
+  /**
+   * Permanently delete one Session; the Host stream delivers the changed rows and sets.
+   * @param sessionId - Session to delete.
+   * @returns generated Remote result.
+   */
+  deleteSession(
+    sessionId: WorkspaceDeleteSessionRequest['sessionId'],
+  ): Promise<RemoteResult<WorkspaceSessionDeletionValue>> {
+    return this.remote.deleteSession({ sessionId })
+  }
+
+  /**
+   * Permanently delete a Workspace with its Sessions and remove its row immediately.
+   * @param workspaceId - target Workspace.
+   * @returns generated Remote result.
+   */
+  async deleteWithSessions(workspaceId: WorkspaceId): Promise<RemoteResult<WorkspaceSessionDeletionValue>> {
+    const result = await this.remote.deleteWithSessions({ workspaceId })
     if (result.ok) this.remove(workspaceId, true)
     return result
   }

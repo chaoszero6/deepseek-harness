@@ -3,14 +3,14 @@
 # After editing either side, bring the other along and re-record with:
 #   pnpm run verify-translation-pairing --write packages/compaction/command-compact/README.md
 /:
-  en: 50e574eada34df78
-  zh: 2cd08d40d11d0059
+  en: 7381c1a3225cb0db
+  zh: 2e5c0d9751b5b54f
 /deepseek-ai-dsh-command-compact:
   en: 4e97e77fb62ef83f
   zh: aef1cbba63b69522
 /deepseek-ai-dsh-command-compact/summary:
-  en: 5b2c62d3505485bb
-  zh: a4d71e8106312e8e
+  en: d3c1decf0328b189
+  zh: e9303e2d30214355
 /deepseek-ai-dsh-command-compact/table-of-contents:
   en: d152484eb41ac6b4
   zh: 09388d293f9be9cb
@@ -18,8 +18,8 @@
   en: ee457d37a1769e9d
   zh: 60bf7402563034a4
 /deepseek-ai-dsh-command-compact/use-this-package/using-the-command:
-  en: f04f6a29f4170376
-  zh: 16f838e848eadeb2
+  en: 50d77a9f04c07e77
+  zh: 37f9ad2d0001a47c
 /deepseek-ai-dsh-command-compact/use-this-package/what-you-see:
   en: ee0cd9f39afcad64
   zh: ba8e5feb9f72cae7
@@ -27,8 +27,8 @@
   en: 7f1922f277c46d93
   zh: 531edb1176829c6a
 /deepseek-ai-dsh-command-compact/use-this-package/what-happens-to-the-conversation:
-  en: 97bb54fca90ac8b9
-  zh: a7e59ba0678f7359
+  en: 8b3946efc07704d5
+  zh: 2fc6aa665a4b94c4
 /deepseek-ai-dsh-command-compact/understand-the-implementation:
   en: 55197024cba97312
   zh: ff3a096d2d46cd05
@@ -39,8 +39,8 @@
   en: 498a645054ff192f
   zh: f993a288e1408355
 /deepseek-ai-dsh-command-compact/understand-the-implementation/source-map:
-  en: d68c7fb0aa68ce47
-  zh: 069462827640bc18
+  en: dd07efb5239099cc
+  zh: 9d1d7a232a0a44cd
 /deepseek-ai-dsh-command-compact/further-exploration:
   en: 55d8dea719cd4d79
   zh: 2eca08303b5b4acf
@@ -59,9 +59,21 @@
 /deepseek-ai-dsh-command-compact/model-experience/human-compact-control/kv-cache-effect:
   en: 41db62c6b45d9361
   zh: 2a1b13410fb2e96d
+/deepseek-ai-dsh-command-compact/model-experience/human-clear-control:
+  en: 817368135c66c610
+  zh: e23ea60d317930e8
+/deepseek-ai-dsh-command-compact/model-experience/human-clear-control/what-the-model-sees:
+  en: 1cbf4c90ff858455
+  zh: fe0fcd435c96bc48
+/deepseek-ai-dsh-command-compact/model-experience/human-clear-control/token-effect:
+  en: 6ad530fe128fa798
+  zh: f87551ade68c73e9
+/deepseek-ai-dsh-command-compact/model-experience/human-clear-control/kv-cache-effect:
+  en: a29741c6a7fb619e
+  zh: 3d757c15621a9dbf
 /deepseek-ai-dsh-command-compact/known-limitations-and-deferred-work:
-  en: beeea87558d2f6ea
-  zh: 9d6115543013aa61
+  en: 7622deeecd8d91c9
+  zh: 2c160fb38855eb6c
 /deepseek-ai-dsh-command-compact/known-limitations-and-deferred-work/dev-note:
   en: 8cdea65425c059ef
   zh: 2afb257d7a61aa16

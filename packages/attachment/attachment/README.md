@@ -64,7 +64,7 @@ This section explains the design decisions behind the seam and the service opera
 ### Design decisions
 
 - **Normalize and persist before event.** Every source is prepared and verified before the batch publishes in order, so the session log never references a partial or failed normalization.
-- **Immutable and retention-neutral.** Objects are immutable once published; resumed and forked sessions may share them, so reference-aware garbage collection is deferred rather than tied to any one session's deletion.
+- **Immutable and retention-neutral.** Objects are immutable once published; resumed and forked sessions may share them, so the caller of `deleteAttachments` owns the reference check, and automatic garbage collection is deferred.
 - **Verify on read.** Reads verify the immutable object against the supplied reference without consulting a Session. Optional display names and pre-normalization dimensions pass through as caller-supplied display information; the stored bytes do not verify these fields.
 - **Role-neutral image blocks.** The `ImageBlock` content block in `dsh-llm` carries an `ImageAttachmentRef`; provider adapters resolve it into deterministic request versions at an explicit route-chosen target size and byte target, while execution filesystems may map the immutable host object to a model-readable process path.
 - **Error routing by code.** `AttachmentError` extends `HarnessError` from the dependency-free `dsh-error`, so tool results keep its `name` and `code`; consumers use `isAttachmentError`, which matches the code across duplicate installations, and route on `code`.
@@ -118,7 +118,7 @@ Adding an image changes the provider request and therefore invalidates the affec
 These limits describe what attachments can and cannot do; they are current package constraints, not a task backlog.
 
 - **Raster image limits apply to images only** — PNG, JPEG, WebP, and GIF are accepted as images under deployment limits; every other file is stored verbatim with no type or size limit, and audio and video have no dedicated handling yet.
-- **Attachments are never deleted** — stored images and files are retained indefinitely; nothing removes them automatically.
+- **No automatic deletion** — stored images and files stay until a caller names them in `deleteAttachments(ids)`, after it has checked that no retained session refers to them.
 - **Unsent drafts are not saved** — a composer draft stays in the browser until you submit the message.
 
 <a id="dev-note"></a>

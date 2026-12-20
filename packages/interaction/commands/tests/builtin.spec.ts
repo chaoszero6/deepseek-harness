@@ -8,6 +8,7 @@ const definitions = [
   ['plan', '@deepseek-ai/dsh-plan-mode'],
   ['feedback', '@deepseek-ai/dsh-command-feedback'],
   ['compact', '@deepseek-ai/dsh-command-compact'],
+  ['clear', '@deepseek-ai/dsh-command-compact/clear'],
   ['permission', '@deepseek-ai/dsh-permission-presets'],
   ['export', '@deepseek-ai/dsh-session-log-export'],
 ] as const

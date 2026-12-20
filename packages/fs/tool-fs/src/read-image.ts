@@ -264,6 +264,7 @@ function saveFailureDetail(error: AttachmentError, attachments: AttachmentStore,
     case 'IMAGE_REQUEST_TOO_LARGE':
     case 'ATTACHMENT_PROJECTION_UNSUPPORTED':
     case 'ATTACHMENT_FILES_UNSUPPORTED':
+    case 'ATTACHMENT_DELETION_UNSUPPORTED':
       return undefined
     /* v8 ignore next -- Closed AttachmentErrorCode union; assertNever checks exhaustiveness at compile time. */
     default:

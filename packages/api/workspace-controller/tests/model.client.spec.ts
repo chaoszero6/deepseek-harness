@@ -124,6 +124,14 @@ class FakeWorkspaceRemote implements WorkspaceRemote {
     return this.onDelete(request)
   }
 
+  readonly deleteSession = vi.fn<WorkspaceRemote['deleteSession']>(async request => remoteOk({
+    deletedSessionIds: [request.sessionId], deletedAttachments: 0, sharedAttachments: 0, complete: true,
+  }))
+
+  readonly deleteWithSessions = vi.fn<WorkspaceRemote['deleteWithSessions']>(async () => remoteOk({
+    deletedSessionIds: [], deletedAttachments: 0, sharedAttachments: 0, complete: true,
+  }))
+
   insertBefore(request: WorkspaceInsertBeforeRequest): Promise<RemoteResult<WorkspaceOrderValue>> {
     this.record('insertBefore', request)
     return this.onInsertBefore(request)

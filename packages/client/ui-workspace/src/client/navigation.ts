@@ -22,7 +22,7 @@ import type {
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import type {} from '@deepseek-ai/dsh-client-ui-layout/client'
 import type { DraftInitializationOptions } from '@deepseek-ai/dsh-client-ui-conversation/client'
-import type { RowToast } from './contract/slots.ts'
+import type { PermanentDeletionTarget, RowToast } from './contract/slots.ts'
 import { pinOrderAccounts, pinOrderSource } from './pin-order.ts'
 import { RecentSessionViews } from './recent-views.ts'
 import type { WorkspaceViewStoreActions } from './stores.ts'
@@ -97,6 +97,12 @@ export interface UiWorkspace {
    * @param options - `stopActivity` asks the Host to stop the Session's running work instead of refusing.
    */
   archiveSession(sessionId: SessionId, options?: { readonly stopActivity?: boolean }): Promise<void>
+  /**
+   * Permanently delete a Session, or a Workspace with its Sessions, and clear the current selection when it goes.
+   * @param target - what to delete.
+   * @returns whether every piece of stored data is gone.
+   */
+  deletePermanently(target: PermanentDeletionTarget): Promise<{ readonly complete: boolean }>
   /**
    * Unarchive a Session, restoring it to its recorded Workspace position.
    * @param sessionId - Session to unarchive.
@@ -418,6 +424,15 @@ class UiWorkspaceService extends Service implements UiWorkspace {
   async archiveSession(sessionId: SessionId, options: { readonly stopActivity?: boolean } = {}): Promise<void> {
     await this.workspaces.archiveSession(sessionId, options)
     if (this.mainReference?.sessionId === sessionId) this.clearMain()
+  }
+
+  async deletePermanently(target: PermanentDeletionTarget): Promise<{ readonly complete: boolean }> {
+    const { deletedSessionIds, complete } = target.kind === 'session'
+      ? await this.workspaces.deleteSession(target.sessionId)
+      : await this.workspaces.deleteWithSessions(target.workspaceId)
+    const current = this.mainReference?.sessionId
+    if (current !== undefined && deletedSessionIds.includes(current)) this.clearMain()
+    return { complete }
   }
 
   async unarchiveSession(sessionId: SessionId): Promise<void> {

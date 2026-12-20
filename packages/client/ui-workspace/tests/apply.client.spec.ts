@@ -6,6 +6,7 @@ import type {
   ISessions, SessionListState, SessionReference, SessionSnapshot, SessionSummary,
 } from '@deepseek-ai/dsh-api-session-controller/client'
 import { SessionForkError } from '@deepseek-ai/dsh-api-session-controller/client'
+import { WorkspaceDeletionError } from '@deepseek-ai/dsh-api-workspace-controller/client'
 import type { WorkspaceId, WorkspaceSnapshot, WorkspaceView } from '@deepseek-ai/dsh-api-workspace-controller/client'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import { SlotRegistry } from '@deepseek-ai/dsh-client-ui-renderer/client'
@@ -16,12 +17,13 @@ import { LocaleRuntime } from '@deepseek-ai/dsh-client-locale/client'
 import { apply, inject } from '@deepseek-ai/dsh-client-ui-workspace/client'
 import type { WorkspaceBrowserInjected, WorkspacePickerInjected } from '@deepseek-ai/dsh-client-ui-workspace/client'
 import {
-  type ArchiveSessionInjected, menuOpenStateFactory, type PinSessionInjected,
+  type ArchiveSessionInjected, menuOpenStateFactory, type PermanentDeletionDialogInjected, type PinSessionInjected,
   type RowToastInjected, type SessionArchiveConfirmInjected, type SessionRenameDialogInjected,
   type WorkspaceViewStoreHandle,
 } from '../src/client/contract/slots.ts'
 import { WorkspaceBrowser } from '../src/client/rows/WorkspaceBrowser.tsx'
 import { ArchiveSessionRowButton, SessionArchiveConfirmDialog } from '../src/client/session-actions/ArchiveSession.tsx'
+import { PermanentDeletionDialog } from '../src/client/session-actions/PermanentDeletion.tsx'
 import { PinSessionRowButton } from '../src/client/session-actions/PinSession.tsx'
 import { SessionRenameDialog } from '../src/client/session-actions/RenameSession.tsx'
 import { RowActionToast } from '../src/client/session-actions/RowActionToast.tsx'
@@ -53,6 +55,9 @@ const workspaceState = (
 ): WorkspaceSnapshot => ({
   items, archivedSessionIds, pinnedSessionIds, state: 'idle', phase: 'ready', error: null,
 })
+
+const deletion = (deletedSessionIds: readonly SessionId[], complete = true) =>
+  ({ deletedSessionIds, deletedAttachments: 0, sharedAttachments: 0, complete })
 
 const ALLOWED: HostObservable<boolean> = createSnapshotStore(true)
 
@@ -122,6 +127,8 @@ async function bench(access: 'fake' | 'static' = 'fake') {
   ) => await operation(retain(target)))
   const fork = vi.fn<ISessions['fork']>(async () => sid('forked'))
   const pinSession = vi.fn(async () => undefined)
+  const deleteSession = vi.fn(async (sessionId: SessionId) => deletion([sessionId]))
+  const deleteWithSessions = vi.fn(async (_workspaceId: WorkspaceId) => deletion([]))
   const unpinSession = vi.fn(async () => undefined)
   // The Host snapshots the injected hooks derive from and a pin's order write
   // reads at completion; a test replaces them whole, so an unchanged snapshot
@@ -137,6 +144,8 @@ async function bench(access: 'fake' | 'static' = 'fake') {
     initializeDefault,
     rename,
     delete: vi.fn(async () => undefined),
+    deleteSession,
+    deleteWithSessions,
     insertBefore: vi.fn(async () => undefined),
     archiveSession: vi.fn(async () => undefined),
     unarchiveSession: vi.fn(async () => undefined),
@@ -173,7 +182,7 @@ async function bench(access: 'fake' | 'static' = 'fake') {
     ctx, slots: ctx.get('slots') as SlotRegistry, locale, create, rename, commands, accessSource,
     whenResourceAccess, stopGuard, status,
     retain, using, selectPanel, search, renameSession, binding, fork, pickDirectory, pinSession, unpinSession,
-    workspacesSubscribe, initializeDefault, history, scope, sessionOf,
+    workspacesSubscribe, initializeDefault, deleteSession, deleteWithSessions, history, scope, sessionOf,
     setWorkspaces: (snapshot: WorkspaceSnapshot): void => { workspaceSnapshot = snapshot },
     setSessions: (snapshot: SessionListState): void => { sessionSnapshot = snapshot },
   }
@@ -309,7 +318,7 @@ describe('ui-workspace apply', () => {
     // The row actions follow the browser's own declaration, whenever it lands.
     expect(after.slots.entries(MENU_ITEM)).toHaveLength(0)
     expect(after.slots.entries(ROW_ACTION)).toHaveLength(2)
-    expect(after.slots.entries('shell.overlay')).toHaveLength(3)
+    expect(after.slots.entries('shell.overlay')).toHaveLength(4)
   })
 
   it('declares the two Session row lists and registers the shipped actions and overlay surfaces into them', async () => {
@@ -335,6 +344,7 @@ describe('ui-workspace apply', () => {
     expect(rows('shell.overlay')).toEqual([
       ['workspace.session-rename', undefined, SessionRenameDialog, 'workspace'],
       ['workspace.session-archive', undefined, SessionArchiveConfirmDialog, 'workspace'],
+      ['workspace.permanent-deletion', undefined, PermanentDeletionDialog, 'workspace'],
       ['workspace.row-toast', undefined, RowActionToast, undefined],
     ])
     // Only archive notice entries share the browser's viewing store.
@@ -346,7 +356,7 @@ describe('ui-workspace apply', () => {
     expect(b.slots.entries('workspace.toast').map(row => row.options.key)).toEqual([
       'readingFailed',
       'sessionIdCopied', 'sessionIdCopyFailed', 'pinFailed', 'unpinFailed', 'archivedNotOpenable',
-      'defaultWorkspaceFailed', 'shortcutForkFailed', 'createFailed', 'forkRequiresOpen', 'archived', 'stoppedAndArchived',
+      'defaultWorkspaceFailed', 'shortcutForkFailed', 'createFailed', 'forkRequiresOpen', 'permanentlyDeleted', 'archived', 'stoppedAndArchived',
       'workspaceSessionsArchived', 'workspaceSessionsActive', 'workspaceSessionsArchiveFailed',
     ])
     for (const registration of b.slots.entries('workspace.toast')) {
@@ -1010,7 +1020,7 @@ describe('ui-workspace apply', () => {
     await fiber.await()
     expect(b.slots.entries(MENU_ITEM)).toHaveLength(0)
     expect(b.slots.entries(ROW_ACTION)).toHaveLength(2)
-    expect(b.slots.entries('shell.overlay')).toHaveLength(3)
+    expect(b.slots.entries('shell.overlay')).toHaveLength(4)
     await fiber.dispose()
     expect(b.slots.entries('sidebar.workspaces')).toHaveLength(0)
     expect(b.slots.entries('conversation.hero.workspace')).toHaveLength(0)
@@ -1086,6 +1096,56 @@ it('falls back to the ordinary notice when a follow-up notice provider fails', a
   warning.mockRestore()
 })
 
+it('confirms a permanent deletion from either menu, reports the outcome, and explains expected refusals', async () => {
+  const b = await bench()
+  b.setWorkspaces(workspaceState([workspace('alpha', ['one'])]))
+  declare(b.slots, 'sidebar.workspaces', 'shell.overlay')
+  await b.ctx.plugin({ inject: [...inject], apply }, syncedConfig({ recentViewLimit: 10 })).await()
+  const dialog = faceOf(entry(b.slots, 'shell.overlay', 'workspace.permanent-deletion')) as PermanentDeletionDialogInjected
+  const toast = faceOf(entry(b.slots, 'shell.overlay', 'workspace.row-toast')) as RowToastInjected
+  const request = dialog.hooks.deletionRequest
+  const display = (complete: boolean) => {
+    const registration = b.slots.entries('workspace.toast').find(item => item.options.key === 'permanentlyDeleted')!
+    return (faceOf(registration) as ToastDisplayInjected<'permanentlyDeleted'>)
+      .display({ kind: 'permanentlyDeleted', complete, seq: 1 }, b.locale.bind('workspace'), () => {})
+  }
+
+  const sessionMenu = b.ctx.contextMenus.resolve({ kind: 'session', value: { sessionId: sid('one'), displayTitle: 'One' } })
+  await sessionMenu.ready
+  sessionMenu.select('session.delete/delete')
+  expect(request.getSnapshot()).toEqual({ target: { kind: 'session', sessionId: 'one' }, displayTitle: 'One' })
+  await dialog.deletePermanently(request.getSnapshot()!.target)
+  expect(b.deleteSession).toHaveBeenCalledExactlyOnceWith('one')
+  expect(toast.hooks.toast.getSnapshot()).toMatchObject({ kind: 'permanentlyDeleted', complete: true })
+  expect(display(true)).toEqual({ text: '已永久删除', tone: 'success' })
+  dialog.settleDeletion()
+  expect(request.getSnapshot()).toBeNull()
+
+  const workspaceMenu = b.ctx.contextMenus.resolve({
+    kind: 'workspace', value: { workspaceId: 'alpha' as WorkspaceId, path: '/projects/alpha', displayTitle: 'Alpha' },
+  })
+  await workspaceMenu.ready
+  workspaceMenu.select('workspace.deleteWithSessions/deleteWithSessions')
+  expect(request.getSnapshot()).toEqual({ target: { kind: 'workspace', workspaceId: 'alpha' }, displayTitle: 'Alpha' })
+  b.deleteWithSessions.mockResolvedValueOnce(deletion([sid('one')], false))
+  await dialog.deletePermanently(request.getSnapshot()!.target)
+  expect(b.deleteWithSessions).toHaveBeenCalledExactlyOnceWith('alpha')
+  expect(toast.hooks.toast.getSnapshot()).toMatchObject({ kind: 'permanentlyDeleted', complete: false })
+  expect(display(false)).toMatchObject({ tone: 'warning' })
+
+  const target = { kind: 'session', sessionId: sid('one') } as const
+  const refusal = (code: 'workspace/session-in-use' | 'workspace/session-deletion-unsupported' | 'session/not-found') =>
+    new WorkspaceDeletionError(new RemoteError(code, 'host text', { sessionId: sid('one') }))
+  b.deleteSession.mockRejectedValueOnce(refusal('workspace/session-in-use'))
+  await expect(dialog.deletePermanently(target)).rejects.toThrow('会话仍在使用中')
+  b.deleteSession.mockRejectedValueOnce(refusal('workspace/session-deletion-unsupported'))
+  await expect(dialog.deletePermanently(target)).rejects.toThrow('不支持永久删除')
+  b.deleteSession.mockRejectedValueOnce(refusal('session/not-found'))
+  await expect(dialog.deletePermanently(target)).rejects.toThrow('host text')
+  b.deleteSession.mockRejectedValueOnce(new Error('offline'))
+  await expect(dialog.deletePermanently(target)).rejects.toThrow('offline')
+})
+
 it('captures Workspace menu requests, rechecks mutable access, and withdraws registrations on unload', async () => {
   const b = await bench()
   b.setWorkspaces(workspaceState([workspace('alpha', [])]))
@@ -1097,7 +1157,8 @@ it('captures Workspace menu requests, rechecks mutable access, and withdraws reg
   const menu = b.ctx.contextMenus.resolve(target)
   await menu.ready
   expect(menu.source.getSnapshot().map(item => item.id))
-    .toEqual(['workspace.rename/rename', 'workspace.archiveAllSessions/archiveAllSessions', 'workspace.delete/delete'])
+    .toEqual(['workspace.rename/rename', 'workspace.archiveAllSessions/archiveAllSessions', 'workspace.delete/delete',
+      'workspace.deleteWithSessions/deleteWithSessions'])
   menu.select('workspace.rename/rename')
   expect(browser.hooks.workspaceActionRequest.getSnapshot()).toEqual({ action: 'rename', workspaceId: 'alpha', displayTitle: 'Alpha', storedTitle: 'alpha' })
   browser.settleWorkspaceAction()

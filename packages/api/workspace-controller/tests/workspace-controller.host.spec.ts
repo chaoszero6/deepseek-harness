@@ -10,7 +10,8 @@ import SessionStore from '@deepseek-ai/dsh-session-store'
 import Storage from '@deepseek-ai/dsh-storage'
 import { DomainFacility } from '@deepseek-ai/dsh-storage-domain'
 import { RemoteError, type PeerId, type Principal, type RemoteInvocation } from '@deepseek-ai/dsh-typert-protocol'
-import WorkspaceRegistry from '@deepseek-ai/dsh-workspace'
+import WorkspaceRegistry, { WorkspaceSessionInUseError, WorkspaceUnknownSessionError } from '@deepseek-ai/dsh-workspace'
+import { SessionDeletionUnsupportedError } from '@deepseek-ai/dsh-session-persistence'
 import type { WorkspaceId } from '@deepseek-ai/dsh-workspace/types'
 import RemoteAccessService, { type RemoteAccessCondition, type RemoteAccessRole } from '@deepseek-ai/dsh-api-remote-access'
 import WorkspaceController from '../src/index.ts'
@@ -337,6 +338,36 @@ describe('WorkspaceController commands', () => {
     const failure = new Error('registry down')
     vi.spyOn(ctx.workspaceRegistry, 'archiveAllSessions').mockRejectedValueOnce(failure)
     await expect(controller.archiveAllSessions({ workspaceId: created.workspace.workspaceId })).rejects.toBe(failure)
+  })
+
+  it('returns permanent deletion outcomes and maps expected refusals to stable codes', async () => {
+    const { controller, ctx, root } = await harness()
+    const { workspace } = await controller.create({ path: stageDir(root, 'purge') })
+    const sessionId = brandString<SessionId>('purge-me')
+    const outcome = { deletedSessionIds: [sessionId], deletedAttachments: 1, sharedAttachments: 0, complete: true }
+    const deleteSessions = vi.spyOn(ctx.workspaceRegistry, 'deleteSessions').mockResolvedValueOnce(outcome)
+    await expect(controller.deleteSession({ sessionId })).resolves.toEqual(outcome)
+    expect(deleteSessions).toHaveBeenCalledExactlyOnceWith([sessionId])
+    for (const [error, code] of [
+      [new WorkspaceUnknownSessionError(sessionId, 'delete'), 'session/not-found'],
+      [new WorkspaceSessionInUseError(sessionId), 'workspace/session-in-use'],
+      [new SessionDeletionUnsupportedError(sessionId), 'workspace/session-deletion-unsupported'],
+    ] as const) {
+      deleteSessions.mockRejectedValueOnce(error)
+      await expect(controller.deleteSession({ sessionId })).rejects.toMatchObject({ code, details: { sessionId } })
+    }
+    const failure = new Error('disk error')
+    deleteSessions.mockRejectedValueOnce(failure)
+    await expect(controller.deleteSession({ sessionId })).rejects.toBe(failure)
+
+    const deleteWithSessions = vi.spyOn(ctx.workspaceRegistry, 'deleteWithSessions')
+    deleteWithSessions.mockRejectedValueOnce(new WorkspaceSessionInUseError(sessionId))
+    await expect(controller.deleteWithSessions({ workspaceId: workspace.workspaceId }))
+      .rejects.toMatchObject({ code: 'workspace/session-in-use' })
+    await expect(controller.deleteWithSessions({ workspaceId: workspace.workspaceId }))
+      .resolves.toEqual({ deletedSessionIds: [], deletedAttachments: 0, sharedAttachments: 0, complete: true })
+    await expect(controller.deleteWithSessions({ workspaceId: workspace.workspaceId }))
+      .rejects.toMatchObject({ code: 'workspace/not-found' })
   })
 
   it('pins only known unarchived Sessions and unpins idempotently', async () => {

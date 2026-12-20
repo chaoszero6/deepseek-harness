@@ -124,6 +124,11 @@ describe('SessionController facade', () => {
     const failure = vi.fn()
     const activity = vi.fn()
     ctx.on('api-session/status', status)
+    const removed = vi.fn()
+    ctx.on('api-session/removed', removed)
+    const deleted = brandString<SessionId>('cold-deleted')
+    await ctx.parallel('workspace/session-deleted', { sessionId: deleted })
+    expect(removed).toHaveBeenCalledExactlyOnceWith(deleted)
     ctx.on('api-session/error', failure)
     ctx.on('api-session/activity', activity)
 
